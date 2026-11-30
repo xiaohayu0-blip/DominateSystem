@@ -224,7 +224,8 @@ def test_short_branch_reply_keeps_other_campus_topics(monkeypatch, question, opt
         return {'items': [{'question': text, 'status': 'answered', 'content': '按所选办理方式提交材料。'}]}
 
     monkeypatch.setattr(chat, 'policy_answer', policy)
-    item, = chat.answer_turn(None, short, context)['items']
+    with SessionLocal() as db:
+        item, = chat.answer_turn(db, short, context)['items']
     assert item['status'] == 'answered'
 
 
@@ -685,7 +686,8 @@ def test_unselected_branch_cannot_become_a_web_followup(monkeypatch, chosen, oth
 
     monkeypatch.setattr(chat, 'fill_material_gap', unexpected)
     previous = {'kind': 'topic_branch', 'question': '这个怎么申请？', 'options': [chosen, other], 'scope': {}}
-    item, = chat.answer_turn(None, chosen, {'previous_branch': previous})['items']
+    with SessionLocal() as db:
+        item, = chat.answer_turn(db, chosen, {'previous_branch': previous})['items']
     assert chosen in item['content'] and other not in item['content']
 
 
@@ -711,7 +713,8 @@ def test_multiple_leave_types_keep_local_conclusion_and_search_only_missing_type
         return {'answer': '因病请假交诊断证明。\n因事请假交请假申请。'}
 
     monkeypatch.setattr(chat, 'model_json', compose)
-    item, = chat.answer_turn(None, question, {})['items']
+    with SessionLocal() as db:
+        item, = chat.answer_turn(db, question, {})['items']
     assert item['content'] == '因病请假交诊断证明。\n因事请假交请假申请。'
     assert item['web_sources']
 
