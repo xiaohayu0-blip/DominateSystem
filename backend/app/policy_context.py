@@ -33,15 +33,6 @@ ROSTER_TARGET = re.compile(
 EXAM_ABSENCE = re.compile(r"补考|缓考|缺考|延期考试")
 POSITION_ROLE = re.compile(r"副班长|班长|团支部书记|团支书")
 POSITION_SCORE = re.compile(r"加\d+(?:\.\d+)?(?:[-‐－–—~～至]\d+(?:\.\d+)?)?分|\d+(?:\.\d+)?(?:[-‐－–—~～至]\d+(?:\.\d+)?)?分[/／](?:学期|学年)")
-NATIONAL_AWARD_OVERVIEW = re.compile(
-    r"(?:(?:请问|想问|我想问)\s*)?(?:(?:20\d{2}年(?:度)?|今年|去年|本科生|管理学院)\s*)*"
-    r"国家(?:级)?奖学金(?:的)?(?:评选|评审)?(?:的)?"
-    r"(?P<review>怎么评|怎样评|如何评|怎么打分|如何打分|评分标准(?:是什么)?)?"
-    r"(?P<rules>规矩(?:是什么)?|规则(?:是什么)?|条件(?:是什么)?|要求(?:是什么)?)?"
-    r"[呀啊呢吗？?。！!\s]*"
-)
-AWARD_PROCEDURE_STEP = re.compile(r"^(?:\d+[.、．)]\s*)?(?:政策宣讲|本人申请|学生申请|学院初评|公示报送|学校审定)")
-AWARD_SCORE_ROW = re.compile(r"^(?:智育(?:成绩)?排名|综测(?:成绩)?排名|综合测评(?:成绩)?排名|创新能力)(?:[（(]|$)")
 
 
 def roster_lookup_question(query, lookup=None):
@@ -63,13 +54,6 @@ def position_score_roles(query):
     if not re.search(r"加[^，。；？?]{0,6}分|计分|得分|积几分", query):
         return set()
     return {role.replace("团支部书记", "团支书") for role in POSITION_ROLE.findall(query)}
-
-
-def national_award_overview(query):
-    match = NATIONAL_AWARD_OVERVIEW.fullmatch(policy_query(query).strip())
-    if match:
-        return "review" if match["review"] else "rules" if match["rules"] else None
-    return None
 
 
 def clarification_for(query):
@@ -140,25 +124,6 @@ def position_score_evidence(db, query):
     )]
 
 
-def national_award_overview_evidence(db, overview):
-    rows = published_chunks(db, Document.title.contains("国家奖学金"))
-    evidence = []
-    for chunk, doc in rows:
-        compact = re.sub(r"\s+", "", chunk.text)
-        if re.search(r"研究生|硕士|博士", doc.title):
-            continue
-        if re.search(r"评选办法|评审办法|评审细则", doc.title) and (
-                re.search(r"(?:大二|二年级).{0,20}(?:优秀|本科生)", compact)
-                or ("智育" in compact and re.search(r"综测|综合测评|综合素质评价", compact)
-                    and re.search(r"排名|名次", compact) and "不及格" in compact)
-                or AWARD_PROCEDURE_STEP.match(compact)):
-            evidence.append((chunk, doc))
-        if overview == "review" and "打分表" in doc.title and chunk.location.startswith("工作表") and any(
-                AWARD_SCORE_ROW.match(cell) for cell in compact.split("|")[:5]):
-            evidence.append((chunk, doc))
-    return evidence
-
-
 def named_policy_evidence(db, query):
     if "提干" in query and re.search(r"优先|党员", query):
         return [(chunk, doc) for chunk, doc in published_chunks(db, Chunk.text.contains("优先推荐"))
@@ -193,9 +158,7 @@ def search_policy_evidence(db, query, context):
     query = policy_query(query)
     evidence, special = retriever.search(db, query, context)
     if special in {"", "missing_material"}:
-        overview = national_award_overview(query)
-        extra = (national_award_overview_evidence(db, overview) if overview else [])
-        extra = extra or position_score_evidence(db, query) or leave_rule_evidence(db, query) or named_policy_evidence(db, query)
+        extra = position_score_evidence(db, query) or leave_rule_evidence(db, query) or named_policy_evidence(db, query)
         if extra:
             evidence = list({chunk.id: (chunk, doc) for chunk, doc in extra + evidence}.values())
             special = ""

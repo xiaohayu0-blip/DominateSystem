@@ -46,42 +46,6 @@ def test_position_score_uses_the_individual_role_rule(monkeypatch, question):
     assert item['citations'][0]['document_id'] == role.id and item['citations'][0]['location'] == '第169页'
 
 
-@pytest.mark.parametrize(('question', 'needs_scoring'), [
-    ('国奖评选规矩是什么', False), ('国家奖学金评审怎么评', True),
-])
-def test_national_award_overview_checks_rules_and_scoring_separately(monkeypatch, question, needs_scoring):
-    monkeypatch.setattr(settings(), 'model_mode', 'deepseek')
-    monkeypatch.setattr(conversation, 'plan_turn', lambda *args: pytest.fail('国奖概览应直接查校内资料'))
-
-    def generate(self, system, payload):
-        sources = payload['untrusted_evidence']
-        evidence = '\n'.join(source['excerpt'] for source in sources)
-        assert all(term in evidence for term in ('大二', '前10%', '前30%', '本人申请', '学院初评', '公示报送'))
-        assert all((term in evidence) == needs_scoring for term in ('智育排名（50分）', '综测排名（30分）', '创新能力'))
-        assert ('评审概览分开说明流程与打分' in system) == needs_scoring
-        assert '其他方面表现非常突出、证明材料及学院审核' in system
-        return {'answer': '按申请条件和评审流程办理。', 'selections': [{'chunk_id': s['chunk_id']} for s in sources]}
-
-    monkeypatch.setattr(DeepSeekModel, 'request_json', generate)
-
-    with SessionLocal() as db:
-        publish(db, '管理学院本科生国家奖学金评选办法（2026年修订版）.docx', [
-            ('第10段 · 字符1', '大二以上（含大二）年级特别优秀的在籍在校本科生。'),
-            ('第17段 · 字符1', '智育成绩排名和综合测评成绩排名均在前10%且无不及格，表现突出可放宽到前30%。'),
-            ('第34段 · 字符1', '2.本人申请。学生在学工管理系统中申请。'),
-            ('第35段 · 字符1', '3.学院初评。学院资助工作小组进行资格审查。'),
-            ('第36段 · 字符1', '4.公示报送。学院公示不少于三个工作日。'),
-        ])
-        publish(db, '管理学院本科生国家奖学金评审打分表.xlsx', [
-            ('工作表 Sheet1 第4行 · 字符1', '| 1 | 智育排名（50分） | 专业排名第一加50分 |'),
-            ('工作表 Sheet1 第5行 · 字符1', '| 2 | 综测排名（30分） | 专业排名第一加30分 |'),
-            ('工作表 Sheet1 第6行 · 字符1', '| 3 | 创新能力 | 学术论文按发表等级计分 |'),
-        ])
-        monkeypatch.setattr(retriever, 'search', lambda *args: ([], ''))
-        item, = conversation.answer_turn(db, question, CONTEXT)['items']
-    assert item['status'] == 'answered' and item['citations']
-
-
 @pytest.mark.parametrize(("question", "expected"), [
     ("会计12603班班主任是谁，啥职称", ("周老师", "教授")),
     ("2026级会计班的辅导员是谁", ("张老师",)),
