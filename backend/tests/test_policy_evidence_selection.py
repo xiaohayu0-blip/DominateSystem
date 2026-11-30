@@ -149,7 +149,7 @@ def test_campus_web_evidence_is_scoped_before_one_generation(monkeypatch):
         {"id": "foreign_region", "url": "https://www.liaoning.gov.cn/award", "title": "辽宁本科奖学金评定", "excerpt": "允许兼得。"},
         {"id": "school", "url": "https://student.wtu.edu.cn/award", "title": "本科生奖学金评定办法", "excerpt": "同一学年不可兼得。"},
     ]
-    monkeypatch.setattr(conversation, "search_web", lambda query: sources)
+    monkeypatch.setattr(conversation, "direct_model_answer", lambda *a, **k: {"web_sources": sources})
     calls = []
 
     def generate(db, system, payload):
@@ -165,9 +165,9 @@ def test_campus_web_evidence_is_scoped_before_one_generation(monkeypatch):
 
 
 def test_wrong_campus_or_audience_does_not_get_sent_to_model(monkeypatch):
-    monkeypatch.setattr(conversation, "search_web", lambda query: [
+    monkeypatch.setattr(conversation, "direct_model_answer", lambda *a, **k: {"web_sources": [
         {"id": "other", "url": "https://other.edu.cn/exam", "title": "外校学生考试规定", "excerpt": "考试违规处理。"},
-    ])
+    ]})
     monkeypatch.setattr(conversation, "model_json", lambda *a: pytest.fail("没有本校依据不得调用回答"))
     with pytest.raises(conversation.MissingEvidence):
         conversation.find_web_answer(None, "本校考试违规按什么规定处分？", campus_gap=True)

@@ -1,14 +1,10 @@
 """Conversation routing around the existing, independently validated policy answers."""
-import html
 import ipaddress
 import re
-import xml.etree.ElementTree as ET
 from datetime import datetime
 from random import choice
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
-
-import httpx
 
 from .config import settings
 from .policy_scope import campus_web_sources
@@ -155,41 +151,6 @@ def safe_url(url):
         return False
 
 
-def search_web(question):
-    query = scrub(question)
-    try:
-        with httpx.Client(timeout=12, follow_redirects=False) as client:
-            response = client.get('https://www.bing.com/search', params={'q': query, 'format': 'rss'},
-                                  headers={'User-Agent': 'Mozilla/5.0'})
-            redirect = response.next_request
-            if redirect and redirect.url.scheme == 'https' and redirect.url.host == 'cn.bing.com' and (
-                    redirect.url.port in (None, 443) and redirect.url.path == '/search'
-                    and not redirect.url.username and not redirect.url.password):
-                response = client.send(redirect)
-            response.raise_for_status()
-        if len(response.content) > 2_000_000:
-            raise ModelFailure('search_response_too_large')
-        root = ET.fromstring(response.content)
-        if root.tag != 'rss' or root.find('channel') is None:
-            raise ModelFailure('search_unavailable')
-        sources, seen = [], set()
-        for node in root.findall('./channel/item'):
-            url = (node.findtext('link') or '').strip()
-            excerpt = html.unescape(re.sub('<[^>]*>', '', node.findtext('description') or '')).strip()
-            if not safe_url(url) or url in seen or not excerpt:
-                continue
-            seen.add(url)
-            # RSS pubDate may describe feed retrieval, not the article's publication.
-            sources.append({'id': f'web-{len(sources)}', 'title': node.findtext('title') or url,
-                            'url': url, 'excerpt': excerpt[:3000], 'published_at': None,
-                            'retrieved_at': today()})
-            if len(sources) == 5:
-                break
-        return sources
-    except (httpx.HTTPError, ET.ParseError) as exc:
-        raise ModelFailure('search_unavailable') from exc
-
-
 STYLE = ('## 角色与语气\n你是校园小助手管小智，用自然、轻松、简洁的中文直接交流。自称时统一使用“管小智”。普通咨询带1个适度表情或颜文字；'
          '根据语气变化，例如欢迎用「( ´ ▽ ` )ﾉ」、鼓励用「(ง •̀_•́)ง」、轻提醒用「(・ω・)ノ」。避免连续用同一种。'
          '心理、人身安全、处分、经济困难等严肃事项认真回答，不开玩笑不带表情。'
@@ -282,8 +243,8 @@ def direct_model_answer(db, question, *, campus_gap=False, brief=False, campus_p
     content = model_text(message.get('content'))
     result = {'question': question, 'status': 'web_answer', 'content': content,
               'citations': [], 'web_sources': sources}
-    if campus_public and not sources:
-        result['_web_candidates'] = deepseek_sources(message, include_uncited=True)
+    if campus_gap or campus_public:
+        result['_web_candidates'] = deepseek_sources(message, limit=None if all_colleges else 5, include_uncited=True)
     return result
 
 
@@ -311,18 +272,6 @@ def model_text(content):
     return content
 
 
-def web_answer(db, question, *, search_query=None, campus_gap=False, brief=False, campus_public=None):
-    query = search_query or question
-    school = settings().school_name
-    if campus_gap and school and school not in query:
-        query = f"{query} {school}"
-    sources = search_web(query)
-    if campus_gap or campus_public == 'person':
-        sources = campus_web_sources(sources, question, search_query)
-    return answer_with_web_sources(db, question, sources, campus_gap=campus_gap,
-                                   brief=brief, campus_public=campus_public)
-
-
 def answer_with_web_sources(db, question, sources, *, campus_gap=False, brief=False, campus_public=None):
     if not sources:
         raise MissingEvidence()
@@ -340,7 +289,7 @@ def answer_with_web_sources(db, question, sources, *, campus_gap=False, brief=Fa
         '摘要只是搜索线索，不当成已核验全文；未知发布日期不能编造，查询日期不等于发布日期。'
         '历史通知不能当作现行规则，不能从发布时间推断适用年级、截止日期。'
         '数值、条件、否定、例外必须保持；不能把别的学校规定当成本校规则。'
-        '\n\n## 网页答复输出格式\n输出JSON：{"answer":"答复","source_ids":["web-0"],"missing_question":""}。'
+        '\n\n## 网页答复输出格式\n输出JSON：{"answer":"答复","source_ids":["deepseek-0"],"missing_question":""}。'
     ) + scope, {'question': scrub(question), 'today': today(), 'untrusted_search_snippets': sources})
     ids = result.get('source_ids')
     allowed = {source['id']: source for source in sources}
@@ -445,62 +394,41 @@ def campus_public_answer(db, question, category):
                     and not re.search(r'后街|食堂|校外|附近|校门口', question))
     if broad_dining:
         query += '（校园餐饮、食堂档口）'
-    report_question_event('web_search', route=category, provider='deepseek')
-    try:
-        result = direct_model_answer(db, query, campus_public=category)
-        if result.get('web_sources'):
-            return {**result, 'question': question}
-        candidates = result.get('_web_candidates', [])
-        if category == 'person':
-            candidates = campus_web_sources(candidates, question)
-        if candidates:
-            report_question_event('web_source_selection', route=category, source_count=len(candidates))
-            result = answer_with_web_sources(db, query, candidates, campus_public=category)
-            if result.get('web_sources'):
-                return {**result, 'question': question}
-    except (ModelFailure, MissingEvidence, InvalidEvidence):
-        pass
-    report_question_event('web_search', route=category, provider='bing')
-    result = web_answer(db, query, campus_public=category)
-    if not result.get('web_sources'):
-        raise MissingEvidence()
+    result = verified_web_answer(db, query, campus_public=category)
     return {**result, 'question': question}
 
 
+def verified_web_answer(db, query, *, campus_gap=False, brief=False, campus_public=None, search_query=None):
+    route = campus_public or 'campus'
+    report_question_event('web_search', route=route, provider='deepseek')
+    options = {'campus_public': campus_public} if campus_public else {'campus_gap': campus_gap, 'brief': brief}
+    result = direct_model_answer(db, query, **options)
+    cited = result.get('web_sources', [])
+    candidates = result.pop('_web_candidates', [])
+    scoped = campus_gap or campus_public == 'person'
+    sources = campus_web_sources(cited, query, search_query) if scoped else cited
+    if sources and len(sources) == len(cited):
+        return {**result, 'web_sources': sources}
+    if scoped:
+        candidates = campus_web_sources(candidates, query, search_query) or sources
+    report_question_event('web_source_selection', route=route, source_count=len(candidates))
+    result = answer_with_web_sources(db, query, candidates, **options)
+    if not result.get('web_sources'):
+        raise MissingEvidence()
+    return result
+
+
 def find_web_answer(db, question, *, campus_gap=False, search_query=None, brief=False, staff_lookup=None):
-    if campus_gap and (staff_lookup if staff_lookup is not None else COLLEGE_STAFF.search(question)):
-        question = college_staff_query(question)
-        try:
-            result = direct_model_answer(db, question, campus_gap=True, brief=brief)
-            sources = campus_web_sources(result.get('web_sources', []), question)
-            if sources:
-                return {**result, 'web_sources': sources}
-        except (ModelFailure, MissingEvidence, InvalidEvidence):
-            pass
-        return web_answer(db, question, search_query=question, campus_gap=True, brief=brief)
-    if campus_gap and not SCHOOL_PROFILE.search(question):
-        try:
-            return web_answer(db, question, search_query=search_query, campus_gap=True, brief=brief)
-        except (MissingEvidence, ModelFailure) as bing_failure:
-            school = settings().school_name
-            query = question if not school or school in question else f'{school} {question}'
-            result = direct_model_answer(db, query, campus_gap=True, brief=brief)
-            candidates = result.get('web_sources', [])
-            sources = campus_web_sources(candidates, question, search_query)
-            if not sources:
-                raise bing_failure
-            if len(sources) != len(candidates):
-                result = answer_with_web_sources(db, query, sources, campus_gap=True, brief=brief)
-                if not result.get('web_sources'):
-                    raise bing_failure
-            return {**result, 'question': question, 'web_sources': result['web_sources']}
-    try:
-        result = direct_model_answer(db, question, campus_gap=campus_gap, **({'brief': True} if brief else {}))
-        return result
-    except (ModelFailure, MissingEvidence, InvalidEvidence):
-        if campus_gap:
-            raise
-        return web_answer(db, question, search_query=search_query)
+    if not campus_gap:
+        return direct_model_answer(db, question, campus_gap=False, **({'brief': True} if brief else {}))
+    is_staff_lookup = staff_lookup if staff_lookup is not None else COLLEGE_STAFF.search(question)
+    if is_staff_lookup:
+        query = college_staff_query(question)
+    else:
+        school = settings().school_name
+        query = question if not school or school in question else f'{school} {question}'
+    result = verified_web_answer(db, query, campus_gap=True, brief=brief, search_query=search_query)
+    return {**result, 'question': question}
 
 
 def fill_material_gap(db, item, *, brief=False):

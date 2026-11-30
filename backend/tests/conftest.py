@@ -39,7 +39,6 @@ def simulated_question_planner(monkeypatch):
     from app import conversation
     monkeypatch.setattr(conversation, "plan_turn", lambda db, text, context: [
         {"question": text, "kind": "campus"}])
-    monkeypatch.setattr(conversation, "search_web", lambda *args, **kwargs: [])
     original_model_json = conversation.model_json
 
     def simulate_composition(db, system, payload):

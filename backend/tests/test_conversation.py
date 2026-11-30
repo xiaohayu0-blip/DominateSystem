@@ -13,7 +13,6 @@ from conftest import signup, student
 from test_knowledge import ask, publish
 from test_policy_evidence_selection import publish as publish_structured
 
-real_search = chat.search_web
 real_plan = chat.plan_turn
 
 
@@ -93,11 +92,11 @@ def test_college_staff_lookup_falls_back_to_official_web_evidence(monkeypatch, r
     official_url = 'https://em.wtu.edu.cn/test-directory'
     searches = []
 
-    def web_search(query):
+    def web_search(self, prompt, query):
         searches.append(query)
-        return [{'id': 'official', 'title': '管理学院团委联系人', 'url': official_url,
-                 'excerpt': '管理学院团委指导老师是测试老师。', 'published_at': None,
-                 'retrieved_at': chat.today()}]
+        return {'content': '请看学院通知。', 'server_tool_calls': [{'calls': [{'status': 'completed', 'sources': [
+            {'title': '管理学院团委联系人', 'url': official_url, 'snippet': '管理学院团委指导老师是测试老师。'},
+        ]}]}]}
 
     def model(self, system, payload):
         if 'current_question' in payload:
@@ -107,11 +106,10 @@ def test_college_staff_lookup_falls_back_to_official_web_evidence(monkeypatch, r
             assert scope in payload['question']
             return {'needs_search': True}
         assert [source['url'] for source in payload['untrusted_search_snippets']] == [official_url]
-        return {'answer': '管理学院团委指导老师是测试老师。', 'source_ids': ['official']}
+        return {'answer': '管理学院团委指导老师是测试老师。', 'source_ids': ['deepseek-0']}
 
-    monkeypatch.setattr(chat, 'search_web', web_search)
     monkeypatch.setattr(DeepSeekModel, 'request_json', model)
-    monkeypatch.setattr(DeepSeekModel, 'request_web', lambda *_: {})
+    monkeypatch.setattr(DeepSeekModel, 'request_web', web_search)
     with SessionLocal() as db:
         item, = chat.answer_turn(db, question, {'business_year': 2026})['items']
     assert len(searches) == 1
@@ -122,13 +120,14 @@ def test_college_staff_lookup_falls_back_to_official_web_evidence(monkeypatch, r
 
 
 def test_college_staff_lookup_uses_native_search_with_official_sources(monkeypatch):
-    official = {'url': 'https://em.wtu.edu.cn/test-directory', 'title': '管理学院团委人员名单'}
+    official = {'id': 'deepseek-0', 'url': 'https://em.wtu.edu.cn/test-directory', 'title': '管理学院团委人员名单'}
 
     def native(db, question, **kwargs):
         assert question == '武汉纺织大学各学院 团委老师是谁？'
         return {'web_sources': [official, {'url': 'https://example.com/directory', 'title': '外校团委'}]}
 
     monkeypatch.setattr(chat, 'direct_model_answer', native)
+    monkeypatch.setattr(chat, 'model_json', lambda *a: {'answer': '请查学院名单。', 'source_ids': ['deepseek-0']})
     with SessionLocal() as db:
         assert chat.find_web_answer(db, '团委老师是谁？', campus_gap=True)['web_sources'] == [official]
 
@@ -333,22 +332,14 @@ def test_campus_life_search_bypasses_policy_and_accepts_local_sources(monkeypatc
     assert item['question'] == question and item['web_sources'] == [source]
 
 
-def test_campus_life_falls_back_when_native_search_provides_no_sources(monkeypatch):
+def test_campus_life_reports_no_verified_sources_when_deepseek_returns_none(monkeypatch):
     question = '后街美食'
     plan(monkeypatch, [{'question': question, 'kind': 'campus_web'}])
     monkeypatch.setattr(chat, 'direct_model_answer', lambda *a, **kw: {'web_sources': []})
-    source = {'id': 'map', 'url': 'https://poi.mapbar.com/wuhan/place', 'title': '魏记炒饭',
-              'excerpt': '武汉纺织大学阳光校区后街'}
-
-    def search(query):
-        assert query == '武汉纺织大学 后街美食'
-        return [source]
-
-    monkeypatch.setattr(chat, 'search_web', search)
-    monkeypatch.setattr(chat, 'model_json', lambda *a: {'answer': '可以查到魏记炒饭的地址。', 'source_ids': ['map']})
     with SessionLocal() as db:
         item, = chat.answer_turn(db, question, {})['items']
-    assert item['status'] == 'web_answer' and item['web_sources'] == [source]
+    assert item['status'] == 'web_unavailable'
+    assert '未查到可核实' in item['content']
 
 
 def test_campus_life_can_use_native_results_when_model_omits_citations(monkeypatch):
@@ -359,7 +350,6 @@ def test_campus_life_can_use_native_results_when_model_omits_citations(monkeypat
         'content': '试试食堂。', 'server_tool_calls': [{'calls': [{'status': 'completed',
             'sources': [{'url': url, 'title': '南湖校区新学生食堂', 'snippet': '一楼开设特色美食档口。'}]}]}],
     })
-    monkeypatch.setattr(chat, 'search_web', lambda *a: pytest.fail('已有原始搜索结果可供模型选取'))
 
     def answer_from_sources(db, prompt, payload):
         source, = payload['untrusted_search_snippets']
@@ -444,7 +434,7 @@ def test_general_information_uses_deepseek_search_sources(monkeypatch):
         }}]})
 
     real_client = httpx.Client
-    monkeypatch.setattr(chat.httpx, 'Client', lambda **kw: real_client(
+    monkeypatch.setattr(httpx, 'Client', lambda **kw: real_client(
         transport=httpx.MockTransport(handler), **kw))
     with SessionLocal() as db:
         item = chat.answer_turn(db, question, {})['items'][0]
@@ -469,7 +459,7 @@ def test_deepseek_can_answer_without_tools_if_the_endpoint_rejects_them(monkeypa
 
     real_client = httpx.Client
     monkeypatch.setattr(settings(), 'deepseek_model', 'deepseek-flash')
-    monkeypatch.setattr(chat.httpx, 'Client', lambda **kw: real_client(
+    monkeypatch.setattr(httpx, 'Client', lambda **kw: real_client(
         transport=httpx.MockTransport(handler), **kw))
     assert DeepSeekModel().request_web('请直接回答', '这是什么') == {'content': '通用参考答复。'}
     assert len(requests) == 2 and 'tools' not in requests[1]
@@ -520,51 +510,20 @@ def test_new_topic_resets_prior_scope_and_followups_keep_anchor():
     assert '奖学金' in grade['followup_question'] and '大二' in grade['followup_question']
 
 
-@pytest.mark.parametrize('location, succeeds', [
-    ('https://cn.bing.com/search?q=notice&format=rss', True),
-    ('https://example.org/search?q=notice&format=rss', False),
-])
-def test_search_handles_bing_regional_redirect(monkeypatch, location, succeeds):
-    real_client = httpx.Client
-    requests = []
-
-    def respond(request):
-        requests.append(request.url.host)
-        if request.url.host == 'www.bing.com':
-            return httpx.Response(302, headers={'Location': location})
-        return httpx.Response(200, text=(
-            '<rss><channel><item><title>Notice</title><link>https://www.wtu.edu.cn/news</link>'
-            '<description>Latest notice</description></item></channel></rss>'
-        ))
-
-    monkeypatch.setattr(chat.httpx, 'Client', lambda **kw: real_client(transport=httpx.MockTransport(respond), **kw))
-    if succeeds:
-        assert [item['url'] for item in real_search('notice')] == ['https://www.wtu.edu.cn/news']
-        assert requests == ['www.bing.com', 'cn.bing.com']
-    else:
-        with pytest.raises(ModelFailure, match='search_unavailable'):
-            real_search('notice')
-        assert requests == ['www.bing.com']
-
-
 def test_campus_gap_does_not_call_search_failure_no_results(monkeypatch):
-    real_client = httpx.Client
-    def fail(request):
-        raise httpx.ReadTimeout('timeout')
+    def fail(*args):
+        raise ModelFailure('model_unavailable')
 
-    monkeypatch.setattr(chat, 'search_web', real_search)
-    monkeypatch.setattr(chat, 'direct_model_answer', lambda *a, **k: {'web_sources': []})
-    monkeypatch.setattr(chat.httpx, 'Client', lambda **kw: real_client(transport=httpx.MockTransport(fail), **kw))
+    monkeypatch.setattr(DeepSeekModel, 'request_web', fail)
     with SessionLocal() as db:
         result = chat.fill_material_gap(db, {'question': '转专业考试', 'status': 'missing_material', 'citations': []})
     assert '联网查询暂时失败' in result['content']
     assert '未找到能核实' not in result['content']
 
 
-def test_campus_gap_uses_deepseek_when_bing_returns_no_results(monkeypatch):
+def test_campus_gap_uses_deepseek_search(monkeypatch):
     question = '转专业考试'
     native_source = {'url': 'https://www.wtu.edu.cn/rule.htm', 'title': '转专业考核方案'}
-    monkeypatch.setattr(chat, 'search_web', lambda query: [])
 
     def reply(db, query, *, campus_gap, brief):
         assert campus_gap and '武汉纺织大学' in query and question in query
@@ -579,16 +538,25 @@ def test_campus_gap_uses_deepseek_when_bing_returns_no_results(monkeypatch):
     assert item['web_sources'] == [native_source]
 
 
-def test_search_timeout_is_a_controlled_failure(monkeypatch):
-    real = httpx.Client
-    def fail(request):
-        raise httpx.ReadTimeout('timeout')
-    monkeypatch.setattr(chat.httpx, 'Client', lambda **kw: real(transport=httpx.MockTransport(fail), **kw))
-    try:
-        real_search('通知')
-        assert False, 'timeout must not appear as an empty successful search'
-    except ModelFailure:
-        pass
+def test_campus_gap_can_answer_from_uncited_deepseek_results(monkeypatch):
+    question = '转专业考试'
+    official_url = 'https://www.wtu.edu.cn/exam'
+    monkeypatch.setattr(DeepSeekModel, 'request_web', lambda *_: {
+        'content': '可查看学院通知。', 'server_tool_calls': [{'calls': [{'status': 'completed', 'sources': [
+            {'url': official_url, 'title': '转专业考核', 'snippet': '考核方案由拟转入学院制定。'},
+        ]}]}],
+    })
+
+    def compose(db, prompt, payload):
+        source, = payload['untrusted_search_snippets']
+        assert source['url'] == official_url
+        return {'answer': source['excerpt'], 'source_ids': [source['id']]}
+
+    monkeypatch.setattr(chat, 'model_json', compose)
+    with SessionLocal() as db:
+        result = chat.find_web_answer(db, question, campus_gap=True)
+    assert result['content'] == '考核方案由拟转入学院制定。'
+    assert result['web_sources'][0]['url'] == official_url
 
 
 def test_web_answer_preserves_model_numbers_and_keeps_links(monkeypatch):
@@ -659,11 +627,10 @@ def test_planner_receives_history_and_rejects_unknown_routes(monkeypatch):
 def test_web_address_from_transport_metadata_is_valid_evidence(monkeypatch):
     source = {'id': 'official-0', 'title': '管理学院', 'url': 'https://em.wtu.edu.cn/',
               'excerpt': '武汉纺织大学管理学院。', 'published_at': None, 'retrieved_at': '2026-11-17'}
-    monkeypatch.setattr(chat, 'search_web', lambda *a, **kw: [source])
     monkeypatch.setattr(DeepSeekModel, 'request_json', lambda *a: {
         'answer': '官网地址是 https://em.wtu.edu.cn/ 😊', 'source_ids': ['official-0']})
     with SessionLocal() as db:
-        item = chat.web_answer(db, '官网在哪里')
+        item = chat.answer_with_web_sources(db, '官网在哪里', [source])
     assert item['status'] == 'web_answer' and item['web_sources'] == [source]
 
 
