@@ -1,10 +1,12 @@
 import pytest
+from sqlalchemy import select
 
 from app import conversation
+from app.config import settings
 from app.db import SessionLocal
-from app.models import Document
-from app.policy_context import search_policy_evidence
-from app.qa import answer_question
+from app.models import Chunk, Document
+from app.policy_context import retriever, search_policy_evidence
+from app.qa import DeepSeekModel, answer_question
 from app.retrieval import build_chunks
 
 CONTEXT = {"business_year": 2026, "admission_year": None}
@@ -16,6 +18,68 @@ def publish(db, title, parts, **scope):
     db.flush()
     build_chunks(db, doc, parts, structured=True)
     return doc
+
+
+@pytest.mark.parametrize('question', ['关于综测，班长加多少分', '副班长综测怎么加分', '团支部书记加几分？'])
+def test_position_score_uses_the_individual_role_rule(monkeypatch, question):
+    monkeypatch.setattr(settings(), 'model_mode', 'deepseek')
+    monkeypatch.setattr(conversation, 'plan_turn', lambda *args: [{'question': question, 'kind': 'web'}])
+
+    def generate(self, system, payload):
+        source = payload['untrusted_evidence'][0]
+        assert '0-9 分/学期' in source['excerpt']
+        assert '班级评分与个人综测分不同' in system
+        return {'answer': '由学院认定，每学期 0–9 分。', 'selections': [{'chunk_id': source['chunk_id']}]}
+
+    monkeypatch.setattr(DeepSeekModel, 'request_json', generate)
+
+    with SessionLocal() as db:
+        other = publish(db, '班级量化考评办法.pdf', [('第15页', '班级成员担任主要负责人，每人次给班级加0.5分。')])
+        role = publish(db, '武汉纺织大学学生手册（2026版）.pdf', [
+            ('第168页', '班长负责班级日常工作。'),
+            ('第169页', '学院认定加分（部长、班长、团支书、副班长 0-9 分/学期；其他班委 0-5 分/学期）。'),
+        ])
+        distractor = db.scalar(select(Chunk).where(Chunk.document_id == other.id))
+        monkeypatch.setattr(retriever, 'search', lambda *args: ([(distractor, other)], ''))
+        item, = conversation.answer_turn(db, question, CONTEXT)['items']
+    assert item['status'] == 'answered' and item['content'] == '由学院认定，每学期 0–9 分。'
+    assert item['citations'][0]['document_id'] == role.id and item['citations'][0]['location'] == '第169页'
+
+
+@pytest.mark.parametrize(('question', 'needs_scoring'), [
+    ('国奖评选规矩是什么', False), ('国家奖学金评审怎么评', True),
+])
+def test_national_award_overview_checks_rules_and_scoring_separately(monkeypatch, question, needs_scoring):
+    monkeypatch.setattr(settings(), 'model_mode', 'deepseek')
+    monkeypatch.setattr(conversation, 'plan_turn', lambda *args: pytest.fail('国奖概览应直接查校内资料'))
+
+    def generate(self, system, payload):
+        sources = payload['untrusted_evidence']
+        evidence = '\n'.join(source['excerpt'] for source in sources)
+        assert all(term in evidence for term in ('大二', '前10%', '前30%', '本人申请', '学院初评', '公示报送'))
+        assert all((term in evidence) == needs_scoring for term in ('智育排名（50分）', '综测排名（30分）', '创新能力'))
+        assert ('评审概览分开说明流程与打分' in system) == needs_scoring
+        assert '其他方面表现非常突出、证明材料及学院审核' in system
+        return {'answer': '按申请条件和评审流程办理。', 'selections': [{'chunk_id': s['chunk_id']} for s in sources]}
+
+    monkeypatch.setattr(DeepSeekModel, 'request_json', generate)
+
+    with SessionLocal() as db:
+        publish(db, '管理学院本科生国家奖学金评选办法（2026年修订版）.docx', [
+            ('第10段 · 字符1', '大二以上（含大二）年级特别优秀的在籍在校本科生。'),
+            ('第17段 · 字符1', '智育成绩排名和综合测评成绩排名均在前10%且无不及格，表现突出可放宽到前30%。'),
+            ('第34段 · 字符1', '2.本人申请。学生在学工管理系统中申请。'),
+            ('第35段 · 字符1', '3.学院初评。学院资助工作小组进行资格审查。'),
+            ('第36段 · 字符1', '4.公示报送。学院公示不少于三个工作日。'),
+        ])
+        publish(db, '管理学院本科生国家奖学金评审打分表.xlsx', [
+            ('工作表 Sheet1 第4行 · 字符1', '| 1 | 智育排名（50分） | 专业排名第一加50分 |'),
+            ('工作表 Sheet1 第5行 · 字符1', '| 2 | 综测排名（30分） | 专业排名第一加30分 |'),
+            ('工作表 Sheet1 第6行 · 字符1', '| 3 | 创新能力 | 学术论文按发表等级计分 |'),
+        ])
+        monkeypatch.setattr(retriever, 'search', lambda *args: ([], ''))
+        item, = conversation.answer_turn(db, question, CONTEXT)['items']
+    assert item['status'] == 'answered' and item['citations']
 
 
 @pytest.mark.parametrize(("question", "expected"), [

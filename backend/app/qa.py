@@ -16,7 +16,8 @@ from .competition import TEAM_SIZE_REPLY, competition_score
 from .competition_catalog import competition_classification
 from .evidence_numbers import check_enumerated_counts, comparisons, normalized_numbers, quantities, scenario_quantities
 from .models import ApplicationSettings, Chunk, Document, Question
-from .policy_context import clarification_for, policy_query, roster_lookup_question, search_policy_evidence
+from .policy_context import (clarification_for, national_award_overview, policy_query, position_score_roles,
+                             roster_lookup_question, search_policy_evidence)
 from .policy_scope import scope_citations
 from .question_planning import grouped_questions, named_branch_reply, question_clauses
 from .progress import mark_model_request, report_progress, report_question_event
@@ -132,6 +133,19 @@ class DeepSeekModel:
             "\n\n## 发送前检查\n最后检查表达：除前述严肃事项外，answer应有自然口语开头、清楚的短段和1个表情或颜文字。"
             "不输出没有表情的公文式摘要；上述表达要求服从事实准确性，不能为幽默删改制度条件。"
         )
+        if overview := national_award_overview(question):
+            system += ("\n\n## 国家奖学金评选概览\n按找到的资料说明参评条件、本人申请、学院初评和公示审定。"
+                       "把通常门槛和例外分开。资料提到前30%的例外时，逐项核对并写齐名次、无不及格科目、"
+                       "其他方面表现非常突出、证明材料及学院审核等原文要求。不可把达到前30%单独当成申请条件。")
+            if overview == "review":
+                system += ("评审概览分开说明流程与打分。找到评审打分表时，概括智育、综测、创新等项的计分依据，"
+                           "不能只说明公示流程，也不能拿普通综测积分代替国奖评审分。"
+                           "未单独询问论文或赛事得分时只说明计分依据，省略这些细项分值；"
+                           "若回答具体细项分值，要同时保留原文的署名、作者顺位、次数等适用限制。")
+        if position_score_roles(question):
+            system += ("\n\n## 个人任职加分\n直接回答所问职务的个人分值、时间单位和认定方式。"
+                       "班级评分与个人综测分不同。没有问其他职务或专项工作时不展开。"
+                       "只有原文明确允许累加时，才能说不同项目可以叠加。")
         if retry:
             system += ("\n\n## 重试要求\n上一次输出未通过校验。请重新选取必要原文，核对 answer 的数值和单位都出现在所选摘录中。"
                        "若并列对象的计数无法证实，直接写出原文里的对象名称，不说有几项。"
@@ -907,7 +921,7 @@ def answer_question(db, text: str, context: dict, *, allow_history=True) -> dict
     lookup = context.get("_lookup")
     last_user = next((turn["content"] for turn in reversed(context.get("history", [])) if turn["role"] == "user"), "")
     full_query = policy_query(retrieval_query(text, context))
-    single_item = (context.get("_planned_task") or clarification_for(full_query)
+    single_item = (context.get("_planned_task") or clarification_for(full_query) or national_award_overview(full_query)
                    or roster_lookup_question(full_query, lookup) or scholarship_request(full_query))
     parts = [text] if single_item else planned_questions(db, text, model)
     for part in parts:

@@ -7,6 +7,7 @@ from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
 from .config import settings
+from .policy_context import national_award_overview, position_score_roles
 from .policy_scope import campus_web_sources
 from .progress import report_progress, report_question_event
 from .qa import (calendar_overview_answer, calendar_period, DeepSeekModel, InvalidEvidence, MissingEvidence, ModelFailure,
@@ -559,7 +560,8 @@ def prepare_turn(db, text, context):
             return policy_answer(db, text, context)
         tasks = [{'question': text, 'kind': 'campus',
                   'branch_action': 'all_previous' if fallback_all else 'all'}]
-    elif request and request[1] and (not previous_branch or context.get('followup_question')):
+    elif (request and request[1] and (not previous_branch or context.get('followup_question'))
+          or national_award_overview(text)):
         tasks = [{'question': text, 'kind': 'campus'}]
     else:
         try:
@@ -582,6 +584,7 @@ def prepare_turn(db, text, context):
             items.append(introduction_item(db, question, context, examples=True))
             continue
         if staff_lookup or lookup in ('roster', 'national_award_ranking') or any(CAMPUS_RULE.search(value)
+               or position_score_roles(value)
                or (CAMPUS_SCOPE.search(value) or school_name and school_name in value)
                and (CAMPUS_FACT.search(value) or SCHOOL_PROFILE.search(value)) for value in (original, question)):
             kind = 'campus'
