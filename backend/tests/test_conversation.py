@@ -520,6 +520,65 @@ def test_new_topic_resets_prior_scope_and_followups_keep_anchor():
     assert '奖学金' in grade['followup_question'] and '大二' in grade['followup_question']
 
 
+@pytest.mark.parametrize('location, succeeds', [
+    ('https://cn.bing.com/search?q=notice&format=rss', True),
+    ('https://example.org/search?q=notice&format=rss', False),
+])
+def test_search_handles_bing_regional_redirect(monkeypatch, location, succeeds):
+    real_client = httpx.Client
+    requests = []
+
+    def respond(request):
+        requests.append(request.url.host)
+        if request.url.host == 'www.bing.com':
+            return httpx.Response(302, headers={'Location': location})
+        return httpx.Response(200, text=(
+            '<rss><channel><item><title>Notice</title><link>https://www.wtu.edu.cn/news</link>'
+            '<description>Latest notice</description></item></channel></rss>'
+        ))
+
+    monkeypatch.setattr(chat.httpx, 'Client', lambda **kw: real_client(transport=httpx.MockTransport(respond), **kw))
+    if succeeds:
+        assert [item['url'] for item in real_search('notice')] == ['https://www.wtu.edu.cn/news']
+        assert requests == ['www.bing.com', 'cn.bing.com']
+    else:
+        with pytest.raises(ModelFailure, match='search_unavailable'):
+            real_search('notice')
+        assert requests == ['www.bing.com']
+
+
+def test_campus_gap_does_not_call_search_failure_no_results(monkeypatch):
+    real_client = httpx.Client
+    def fail(request):
+        raise httpx.ReadTimeout('timeout')
+
+    monkeypatch.setattr(chat, 'search_web', real_search)
+    monkeypatch.setattr(chat, 'direct_model_answer', lambda *a, **k: {'web_sources': []})
+    monkeypatch.setattr(chat.httpx, 'Client', lambda **kw: real_client(transport=httpx.MockTransport(fail), **kw))
+    with SessionLocal() as db:
+        result = chat.fill_material_gap(db, {'question': '转专业考试', 'status': 'missing_material', 'citations': []})
+    assert '联网查询暂时失败' in result['content']
+    assert '未找到能核实' not in result['content']
+
+
+def test_campus_gap_uses_deepseek_when_bing_returns_no_results(monkeypatch):
+    question = '转专业考试'
+    native_source = {'url': 'https://www.wtu.edu.cn/rule.htm', 'title': '转专业考核方案'}
+    monkeypatch.setattr(chat, 'search_web', lambda query: [])
+
+    def reply(db, query, *, campus_gap, brief):
+        assert campus_gap and '武汉纺织大学' in query and question in query
+        return {'question': query, 'status': 'web_answer', 'content': '以转入学院考核方案为准。',
+                'web_sources': [native_source]}
+
+    monkeypatch.setattr(chat, 'direct_model_answer', reply)
+    with SessionLocal() as db:
+        item = chat.fill_material_gap(db, {'question': question, 'status': 'missing_material', 'citations': []})
+    assert item['status'] == 'web_answer'
+    assert item['question'] == question
+    assert item['web_sources'] == [native_source]
+
+
 def test_search_timeout_is_a_controlled_failure(monkeypatch):
     real = httpx.Client
     def fail(request):
