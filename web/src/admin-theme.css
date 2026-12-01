@@ -80,7 +80,13 @@
 .admin-shell h2, .admin-shell h3, .admin-shell h4 { color: #52405e; }
 .admin-shell .filter-bar { padding: 18px 22px; gap: 12px; margin-bottom: 22px; }
 .question-user-filter .field { flex: 1 1 220px; min-width: 0; }
-.admin-shell .question-user-filter .field select { width: 100%; }
+.question-user-list { list-style: none; margin: 0; padding: 0; }
+.admin-shell .question-user-list button {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  width: 100%; text-align: left; overflow-wrap: anywhere;
+}
+.question-user-list button small { display: block; }
+.question-user-list button svg { flex-shrink: 0; }
 .admin-shell .issue-summary { border-radius: 23px; color: #51405e; }
 .admin-shell .issue-body { border-color: var(--line); background: #fffcff; border-radius: 0 0 23px 23px; }
 .admin-shell .occurrence, .admin-shell .retest, .admin-shell .source-preview, .admin-shell .child-summary {

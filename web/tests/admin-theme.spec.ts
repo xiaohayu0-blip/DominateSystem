@@ -5,6 +5,7 @@ for (const width of [1440, 390, 320]) {
     await page.setViewportSize({ width, height: 900 })
     const person = { id: 'fixture-person', role: 'student', name: '体验学生', phone: '13800000000', major: '工商管理', class_name: '体验班', children: [] }
     const otherPerson = { ...person, id: 'fixture-other', phone: '13800000001' }
+    const newPerson = { ...person, id: 'fixture-new', name: '新登记用户', phone: '13800000002' }
     const question = { id: 'fixture-question', text: '综合测评需要准备什么材料？', created_at: '2026-11-17T12:00:00+08:00', snapshot: person, answer: { items: [{ question: '综合测评需要准备什么材料？', status: 'answered', content: '请按照适用年级的制度准备材料。', citations: [] }] } }
     const otherQuestion = {
       id: 'fixture-other-question', text: '什么时候可以申请奖学金？', created_at: '2026-11-16T12:00:00+08:00', snapshot: otherPerson,
@@ -31,7 +32,7 @@ for (const width of [1440, 390, 320]) {
         '/admin/login': { ok: true },
         '/admin/overview': { weekly: { new: 2 }, total_issue_groups: 6, pending_issue_groups: 2, open_events: 0, mail_attention: 0, pending_questions: 1, documents: 3 },
         '/admin/weekly': { start: '2026-11-16T00:00:00+08:00', end: '2026-11-23T00:00:00+08:00', new: [], backlog: [], counts: { new: 0, backlog: 0, by_reason: {} }, mail_enabled: false },
-        '/admin/issues': [], '/admin/events': [], '/admin/people': [person, otherPerson],
+        '/admin/issues': [], '/admin/events': [], '/admin/people': [person, otherPerson, newPerson],
         '/admin/documents': [{ id: 'fixture-document', title: '管理学院综合测评制度（体验资料）', version: 'v1', business_year: 2026, status: 'published', parse_status: 'ready' }],
       }
       if (!(path in data)) throw new Error(`Unexpected API request: ${path}`)
@@ -83,12 +84,23 @@ for (const width of [1440, 390, 320]) {
         await page.getByRole('button', { name: '按用户查看' }).click()
         await expect(records).toHaveCount(0)
         const search = page.getByRole('searchbox', { name: '搜索用户' })
-        const users = page.getByRole('combobox', { name: '选择用户' })
+        const users = page.getByRole('list', { name: '登记用户' }).getByRole('button')
+        const back = page.getByRole('button', { name: '返回用户列表' })
+        await expect(users).toHaveCount(3)
+        await noOverflow()
+        await users.filter({ hasText: person.phone }).click()
+        await expect(records).toHaveCount(1)
+        await expect(records.first()).toContainText(question.text)
+        await back.click()
+        await expect(users).toHaveCount(3)
+        await users.filter({ hasText: newPerson.name }).click()
+        await expect(page.getByText('该用户暂无问答记录。')).toBeVisible()
+        await back.click()
         await search.fill(person.name)
-        await expect(users.locator('option')).toHaveCount(3)
+        await expect(users).toHaveCount(2)
         await search.fill(otherPerson.phone)
-        await expect(users.locator('option')).toHaveCount(2)
-        await users.selectOption(otherPerson.id)
+        await expect(users).toHaveCount(1)
+        await users.first().click()
         await expect(records).toHaveCount(1)
         await expect(records.first()).toContainText(otherQuestion.text)
         await noOverflow()
@@ -103,9 +115,12 @@ for (const width of [1440, 390, 320]) {
         await filteredRequest
         await expect(page.getByText('该用户暂无有反馈的问答。')).toBeVisible()
         await feedback.uncheck()
+        await back.click()
+        await expect(search).toHaveValue(otherPerson.phone)
+        await expect(users).toHaveCount(1)
         await search.fill('无匹配的用户')
-        await expect(users).toBeDisabled()
-        await expect(users.locator('option')).toHaveText('未找到匹配的用户。')
+        await expect(users).toHaveCount(0)
+        await expect(page.getByText('未找到匹配的用户。')).toBeVisible()
         await page.getByRole('button', { name: '按时间查看' }).click()
         await expect(records).toHaveCount(2)
       }
