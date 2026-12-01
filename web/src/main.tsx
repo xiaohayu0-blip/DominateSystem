@@ -521,16 +521,53 @@ function AdminSection({ section, navigate }: { section: string; navigate: (s: st
 }
 
 function QuestionRecords() {
+  const [view, setView] = useState<'time' | 'user'>('time')
   const [feedbackOnly, setFeedbackOnly] = useState(false)
-  const path = feedbackOnly ? '/admin/questions?feedback_only=true' : '/admin/questions'
+  const [registrationId, setRegistrationId] = useState('')
+  const [userSearch, setUserSearch] = useState('')
+  const byUser = view === 'user'
+  const params = new URLSearchParams()
+  if (byUser && registrationId) params.set('registration_id', registrationId)
+  if (feedbackOnly) params.set('feedback_only', 'true')
+  const path = '/admin/questions' + (params.size ? '?' + params.toString() : '')
   return <>
-    <div className="filter-bar"><label className="checkbox"><input type="checkbox" checked={feedbackOnly}
-      onChange={event => setFeedbackOnly(event.target.checked)}/>仅显示有反馈的问答</label></div>
-    <Load<Question[]> key={path} path={path}>{data => data.length ? data.map(q => <details className="panel" key={q.id}>
+    <div className="filter-bar">
+      <button type="button" className={byUser ? 'secondary' : 'primary'} aria-pressed={!byUser}
+        onClick={() => setView('time')}>按时间查看</button>
+      <button type="button" className={byUser ? 'primary' : 'secondary'} aria-pressed={byUser}
+        onClick={() => setView('user')}>按用户查看</button>
+      <label className="checkbox"><input type="checkbox" checked={feedbackOnly}
+        onChange={event => setFeedbackOnly(event.target.checked)}/>仅显示有反馈的问答</label>
+    </div>
+    {byUser && <Load<(Profile & { id: string })[]> path="/admin/people">{people => {
+      if (!people.length) return <Empty text="暂无登记用户。"/>
+      const keyword = userSearch.trim()
+      const matches = people.filter(person => person.name.includes(keyword) || person.phone.includes(keyword))
+      return <div className="filter-bar question-user-filter">
+        <Field title="搜索用户">
+          <input type="search" placeholder="姓名或手机号" value={userSearch} onChange={event => {
+            setUserSearch(event.target.value)
+            setRegistrationId('')
+          }}/>
+        </Field>
+        <Field title="选择用户">
+          <select value={registrationId} disabled={!matches.length}
+            onChange={event => setRegistrationId(event.target.value)}>
+            <option value="">{matches.length ? '请选择登记用户' : '未找到匹配的用户。'}</option>
+            {matches.map(person => <option key={person.id} value={person.id}>
+              {person.name} · {person.phone} · {person.role === 'parent' ? '家长' : '学生'}
+            </option>)}
+          </select>
+        </Field>
+      </div>
+    }}</Load>}
+    {(!byUser || registrationId) && <Load<Question[]> key={path} path={path}>{data => data.length ? data.map(q => <details className="panel" key={q.id}>
       <summary><b>{q.text}</b><small>{stamp(q.created_at)}{Boolean(q.feedback?.length) && ` · ${q.feedback?.length} 条回复有反馈`}</small></summary>
       {q.snapshot && <ProfileView person={q.snapshot}/>}
       <AnswerView answer={q.answer} question={q}/>
-    </details>) : <Empty text={feedbackOnly ? '还没有收到回复反馈。' : undefined}/>}</Load>
+    </details>) : <Empty text={byUser
+      ? (feedbackOnly ? '该用户暂无有反馈的问答。' : '该用户暂无问答记录。')
+      : (feedbackOnly ? '还没有收到回复反馈。' : undefined)}/>}</Load>}
   </>
 }
 

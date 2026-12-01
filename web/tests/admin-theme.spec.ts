@@ -4,9 +4,20 @@ for (const width of [1440, 390, 320]) {
   test(`admin navigation and forms at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 })
     const person = { id: 'fixture-person', role: 'student', name: '体验学生', phone: '13800000000', major: '工商管理', class_name: '体验班', children: [] }
+    const otherPerson = { ...person, id: 'fixture-other', phone: '13800000001' }
+    const question = { id: 'fixture-question', text: '综合测评需要准备什么材料？', created_at: '2026-11-17T12:00:00+08:00', snapshot: person, answer: { items: [{ question: '综合测评需要准备什么材料？', status: 'answered', content: '请按照适用年级的制度准备材料。', citations: [] }] } }
+    const otherQuestion = {
+      id: 'fixture-other-question', text: '什么时候可以申请奖学金？', created_at: '2026-11-16T12:00:00+08:00', snapshot: otherPerson,
+      answer: { items: [{ question: '什么时候可以申请奖学金？', status: 'answered', content: '请查看当学年的通知。', citations: [] }] },
+    }
     await page.route('**/api/**', async route => {
       const url = new URL(route.request().url())
       const path = url.pathname.replace('/api', '')
+      if (path === '/admin/questions') {
+        const registration = url.searchParams.get('registration_id')
+        const records = [question, otherQuestion].filter(record => !registration || record.snapshot.id === registration)
+        return route.fulfill({ json: url.searchParams.has('feedback_only') ? [] : records })
+      }
       if (path === '/admin/weekly/export') {
         expect(url.searchParams.get('start')).toBe('2026-11-15')
         expect(url.searchParams.get('end')).toBe('2026-11-22')
@@ -20,9 +31,8 @@ for (const width of [1440, 390, 320]) {
         '/admin/login': { ok: true },
         '/admin/overview': { weekly: { new: 2 }, total_issue_groups: 6, pending_issue_groups: 2, open_events: 0, mail_attention: 0, pending_questions: 1, documents: 3 },
         '/admin/weekly': { start: '2026-11-16T00:00:00+08:00', end: '2026-11-23T00:00:00+08:00', new: [], backlog: [], counts: { new: 0, backlog: 0, by_reason: {} }, mail_enabled: false },
-        '/admin/issues': [], '/admin/events': [], '/admin/people': [person],
+        '/admin/issues': [], '/admin/events': [], '/admin/people': [person, otherPerson],
         '/admin/documents': [{ id: 'fixture-document', title: '管理学院综合测评制度（体验资料）', version: 'v1', business_year: 2026, status: 'published', parse_status: 'ready' }],
-        '/admin/questions': [{ id: 'fixture-question', text: '综合测评需要准备什么材料？', created_at: '2026-11-17T12:00:00+08:00', snapshot: person, answer: { items: [{ question: '综合测评需要准备什么材料？', status: 'answered', content: '请按照适用年级的制度准备材料。', citations: [] }] } }],
       }
       if (!(path in data)) throw new Error(`Unexpected API request: ${path}`)
       await route.fulfill({ json: data[path] })
@@ -64,8 +74,40 @@ for (const width of [1440, 390, 320]) {
         await expect(page.getByText('管理学院综合测评制度（体验资料）')).toBeVisible()
       }
       if (title === '问答记录') {
-        await page.locator('.admin-content > details > summary').click()
+        const records = page.locator('.admin-content > details > summary')
+        await expect(page.getByRole('button', { name: '按时间查看' })).toHaveAttribute('aria-pressed', 'true')
+        await expect(records).toHaveCount(2)
+        await expect(records.first()).toContainText(question.text)
+        await records.first().click()
         await expect(page.getByText('请按照适用年级的制度准备材料。')).toBeVisible()
+        await page.getByRole('button', { name: '按用户查看' }).click()
+        await expect(records).toHaveCount(0)
+        const search = page.getByRole('searchbox', { name: '搜索用户' })
+        const users = page.getByRole('combobox', { name: '选择用户' })
+        await search.fill(person.name)
+        await expect(users.locator('option')).toHaveCount(3)
+        await search.fill(otherPerson.phone)
+        await expect(users.locator('option')).toHaveCount(2)
+        await users.selectOption(otherPerson.id)
+        await expect(records).toHaveCount(1)
+        await expect(records.first()).toContainText(otherQuestion.text)
+        await noOverflow()
+        const feedback = page.getByLabel('仅显示有反馈的问答')
+        const filteredRequest = page.waitForRequest(request => {
+          const url = new URL(request.url())
+          return url.pathname === '/api/admin/questions' &&
+            url.searchParams.get('registration_id') === otherPerson.id &&
+            url.searchParams.get('feedback_only') === 'true'
+        })
+        await feedback.check()
+        await filteredRequest
+        await expect(page.getByText('该用户暂无有反馈的问答。')).toBeVisible()
+        await feedback.uncheck()
+        await search.fill('无匹配的用户')
+        await expect(users).toBeDisabled()
+        await expect(users.locator('option')).toHaveText('未找到匹配的用户。')
+        await page.getByRole('button', { name: '按时间查看' }).click()
+        await expect(records).toHaveCount(2)
       }
       await noOverflow()
       await page.screenshot({ path: `test-results/admin-${title}-${width}.png`, fullPage: true })
