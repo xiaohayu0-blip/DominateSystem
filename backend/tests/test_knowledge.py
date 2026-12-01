@@ -131,7 +131,8 @@ def test_partial_missing_and_conflict(client):
     signup(client, student())
     publish()
     result = ask(client, "奖学金申请材料？校外住宿补助如何申请？")
-    assert [x["status"] for x in result["answer"]["items"]] == ["answered", "missing_material"]
+    item, = result["answer"]["items"]
+    assert item["status"] == "answered" and "申请表" in item["content"]
     publish(title="实习规定甲", content="实习申请应于5天内提交材料。")
     publish(title="实习规定乙", content="实习申请应于8天内提交材料。")
     assert ask(client, "实习申请几天提交")["answer"]["items"][0]["status"] == "document_conflict"
@@ -398,6 +399,7 @@ def test_competition_second_place_can_follow_up_with_team_size(client, monkeypat
     q = ask(client, "2026年国家级a类赛事第二名,团队里面第三名,加多少分")
     item = q["answer"]["items"][0]
     assert item["status"] == "needs_clarification" and "一共几个人" in item["content"]
+    assert "基准分为35分" in item["content"] and item["citations"][0]["excerpt"] == base
     follow = ask(client, "六个人", previous_id=q["id"])["answer"]["items"][0]
     assert follow["status"] == "answered" and "5.25分" in follow["content"]
     fourth = ask(client, "2026年国家级A类竞赛第四名，6人团队第3位加多少分")["answer"]["items"][0]

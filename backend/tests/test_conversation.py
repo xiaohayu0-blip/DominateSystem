@@ -477,9 +477,9 @@ def test_partial_knowledge_is_kept_with_missing_material(monkeypatch):
     monkeypatch.setattr(DeepSeekModel, 'request_web', lambda *a: (_ for _ in ()).throw(ModelFailure('search_failed')))
     with SessionLocal() as db:
         answer = chat.answer_turn(db, '申请条件和今年截止日期', {})
-    assert answer['items'][0]['content'] == '条件原文'
-    assert answer['items'][1]['status'] == 'missing_material'
-    assert '知识库暂时没有' in answer['items'][1]['content']
+    item, = answer['items']
+    assert '条件原文' in item['content'] and '知识库暂时没有' in item['content']
+    assert answer['_issue_items'][1]['status'] == 'missing_material'
 
 
 def test_web_answer_keeps_text_without_attaching_unknown_sources(monkeypatch):
@@ -602,16 +602,30 @@ def test_history_is_bounded_and_scrubbed():
 
 
 def test_partial_single_policy_answer_keeps_citations_and_records_only_gap(monkeypatch):
-    monkeypatch.setattr(DeepSeekModel, 'request_web', lambda *a: {'content': '今年的截止时间暂时无法确认。'})
     plan(monkeypatch, [{'question': '申请条件和截止时间', 'kind': 'campus'}])
     cited = {'document_id': 'real-id', 'excerpt': '需要申请表。'}
     monkeypatch.setattr(chat, 'policy_answer', lambda *a: {'items': [{
         'question': '申请条件和截止时间', 'status': 'answered', 'content': '需要申请表。',
         'citations': [cited], 'missing_questions': ['今年申请截止时间']}]})
+    url = 'https://example.org/deadline'
+    monkeypatch.setattr(chat, 'find_web_answer', lambda *a, **k: {
+        'status': 'web_answer', 'content': '截止日期为12月20日。', 'citations': [], 'web_sources': [{'url': url}]})
+    writes = []
+
+    def compose(db, system, payload):
+        writes.append(payload)
+        assert [part['status'] for part in payload['parts']] == ['answered', 'web_answer']
+        assert '12月20日' in payload['verified_facts']
+        return {'answer': '提交申请表，12月20日截止。'}
+
+    monkeypatch.setattr(chat, 'model_json', compose)
     with SessionLocal() as db:
         answer = chat.answer_turn(db, '申请条件和截止时间', {})
-    assert answer['items'][0]['citations'] == [cited]
-    assert answer['items'][1]['question'] == '今年申请截止时间'
+    item, = answer['items']
+    assert item['content'] == '提交申请表，12月20日截止。'
+    assert item['citations'] == [cited] and item['web_sources'] == [{'url': url}]
+    assert len(writes) == 1
+    assert answer['_issue_items'][1]['question'] == '今年申请截止时间'
 
 
 def test_planner_receives_history_and_rejects_unknown_routes(monkeypatch):

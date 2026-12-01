@@ -101,9 +101,10 @@ def finish_question(question_id, factory=SessionLocal):
                           "context": q.context, "model_mode": q.model_mode}
             report_progress("composing")
             resolved_context = answer.get("context", q.context)
-            failed_items = [item for item in answer["items"] if item["status"] not in {
+            issue_items = answer.pop("_issue_items", answer["items"])
+            failed_items = [item for item in issue_items if item["status"] not in {
                 "answered", "historical_reference", "general_answer", "web_answer", "web_unavailable", "daily_limit"}]
-            failed_items.extend({**item, "status": "missing_material"} for item in answer["items"]
+            failed_items.extend({**item, "status": "missing_material"} for item in issue_items
                                 if item.get("knowledge_gap"))
             # Release the retrieval snapshot so it cannot conflict with the committed model marker.
             db.rollback()

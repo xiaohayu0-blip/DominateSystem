@@ -6,6 +6,7 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy import or_, select
 
+from .config import settings
 from .models import Chunk, Document
 from .policy_scope import audience
 from .question_planning import ALL_BRANCHES
@@ -18,10 +19,13 @@ AWARD_NAMES = {
     "攀登奖学金": r"攀登奖学金",
     "学业奖学金": r"学业奖学金|校级奖学金|校奖",
 }
+ADDITIONAL_OVERVIEW_AWARDS = ("桑麻奖学金", "纺织之光学生奖", "科研创新奖学金")
 AMOUNT = re.compile(r"多少钱|多少元|多少(?:的)?奖金|金额|奖金|奖励标准|奖励多少|发多少|(?:有|能拿|能领|能得)多少[呀啊呢吗？?。！!]*$|奖学金是多少")
 UNNAMED_AWARD = re.compile(
     r"^(?:请问|想问)?\s*(?:(?:20\d{2}\s*年(?:度)?|今年|去年)\s*)?"
-    r"(?:(?:我们学校|学校|学院|本校|本院)的?\s*)?奖学金")
+    r"(?:(?:我们学校|学校|学院|本校|本院)的?\s*)?"
+    r"(?:本科生的?\s*)?(?:(?:各类|各项|各种|每种|所有)的?\s*)?奖学金")
+UNNAMED_AWARD_SCOPE = re.compile(r"^(?:(?:请问|想问)\s*)?(?:(?:20\d{2}\s*年(?:度)?|今年|去年)\s*)?")
 MONEY = re.compile(r"(?<![\d.])\d+(?:[ ,，]\d{3})*(?:\.\d+)?\s*元")
 RANK = r"智育(?:成绩)?排名"
 COMPREHENSIVE = r"综合(?:测评|素质评价)(?:成绩)?排名"
@@ -44,7 +48,10 @@ def scholarship_request(query):
     if amount and not other_topic and not re.search(r"排名|条件|要求|以及|另外", query):
         if len(names) == 1:
             return "amount", names[0]
-        if not names and UNNAMED_AWARD.search(query):
+        prefix_end = UNNAMED_AWARD_SCOPE.match(query).end()
+        unscoped = query[:prefix_end] + re.sub(
+            rf"^{re.escape(settings().school_name)}的?\s*", "", query[prefix_end:], count=1)
+        if not names and UNNAMED_AWARD.search(unscoped):
             return "amount", None
     if (names == ["国家奖学金"] and not amount and not other_topic and "排名" in query
             and "智育" in query and re.search(r"综合测评|综合素质评价", query)

@@ -113,12 +113,37 @@ def test_public_school_profile_uses_native_search_and_accepts_non_school_sources
     assert '1958' in item['content']
 
 
-@pytest.mark.parametrize('question', ['奖学金有多少', '奖学金多少钱？', '奖学金能拿多少？'])
-def test_unspecified_scholarship_amount_asks_which_award(client, question):
+@pytest.mark.parametrize('question', ['奖学金有多少', '武汉纺织大学的奖学金有多少？'])
+def test_unspecified_scholarship_amount_returns_one_overview(client, question):
     signup(client, student())
+    doc_id = publish('国家奖学金评选办法', '国家奖学金的奖励标准为每生每年10000元。')
     item, = ask(client, question)['answer']['items']
-    assert item['status'] == 'needs_clarification'
-    assert '国家奖学金' in item['content'] and '学业奖学金' in item['content']
+    assert item['status'] == 'answered'
+    assert '10000元' in item['content'] and '学业奖学金' in item['content']
+    assert item['citations'][0]['document_id'] == doc_id
+
+
+def test_overview_combines_verified_amounts_and_excludes_graduate_only_amount(client, monkeypatch):
+    signup(client, student())
+    publish('国家奖学金评选办法', '国家奖学金的奖励标准为每生每年10000元。')
+    publish('学生手册', '桑麻奖学金的奖励标准为每人每年4000元。')
+    monkeypatch.setattr(settings(), 'model_mode', 'deepseek')
+
+    def search(db, question, *, campus_gap):
+        if '攀登奖学金' in question:
+            return {'status': 'web_answer', 'content': '本科生攀登奖学金为5000元。',
+                    'web_sources': [{'url': 'https://example.org/undergraduate'}], 'citations': []}
+        if '学业奖学金' in question:
+            return {'status': 'web_answer', 'content': '研究生学业奖学金为2000至8000元。',
+                    'web_sources': [{'url': 'https://example.org/graduate'}], 'citations': []}
+        raise conversation.MissingEvidence()
+
+    monkeypatch.setattr(conversation, 'find_web_answer', search)
+    item, = ask(client, '武汉纺织大学的奖学金有多少？')['answer']['items']
+    assert '10000元' in item['content'] and '5000元' in item['content']
+    assert '桑麻奖学金' in item['content'] and '4000元' in item['content']
+    assert '学业奖学金：暂无可核实的金额' in item['content'] and '8000元' not in item['content']
+    assert item['web_sources'] == [{'url': 'https://example.org/undergraduate'}]
 
 
 def test_award_choice_is_understood_as_an_amount_followup(client):

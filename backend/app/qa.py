@@ -265,9 +265,12 @@ def context_for(data, previous=None):
                         item.get("content", "") for item in previous.answer.get("items", [])))[:2000]}]
     previous_items = previous.answer.get("items", []) if previous else []
     clarification_kinds = {item.get("clarification_kind") for item in previous_items}
-    selected_award = award_choice(data.text) if "scholarship_amount" in clarification_kinds else None
+    award_overview = next((item for item in previous_items if item.get("scholarship_overview")), None)
+    selected_award = award_choice(data.text) if "scholarship_amount" in clarification_kinds or award_overview else None
     branch_prompts = [item for item in previous_items if item.get("clarification_kind") in
                       {"topic_branch", "scholarship_amount"}]
+    if award_overview and not branch_prompts:
+        branch_prompts = [{**award_overview, "clarification_kind": "scholarship_amount"}]
     dependent = bool(selected_award or is_dependent_question(data.text.rstrip("？?")) or re.fullmatch(
         r"(?:那么|那|换成|如果是)?\s*(?:大[一二三四](?:可以吗|能申请吗|呢)|"
         r"(?:20)?\d{2}年(?:度)?(?:呢)?|20\d{2}级(?:呢)?|"
@@ -283,8 +286,9 @@ def context_for(data, previous=None):
         prompt = branch_prompts[0]
         kind = prompt["clarification_kind"]
         result["previous_branch"] = {
-            "kind": kind, "question": prompt.get("question") or previous.text,
-            "options": list(AWARD_NAMES) if kind == "scholarship_amount" else prompt["clarification_options"],
+            "kind": kind, "question": prompt.get("clarification_question") or prompt.get("question") or previous.text,
+            "options": (prompt.get("scholarship_overview") or list(AWARD_NAMES))
+            if kind == "scholarship_amount" else prompt["clarification_options"],
             "scope": {
                 "business_year": year or previous.context.get("business_year") or current_year,
                 "selected_year": year or previous.context.get("selected_year"),
@@ -305,7 +309,8 @@ def context_for(data, previous=None):
     if not previous or not previous.answer.get("items"):
         return result
     parts = split_questions(data.text)
-    anchor = ([prior.get("followup_question") or previous.answer["items"][0].get("question") or previous.text]
+    anchor = ([prior.get("followup_question") or previous_items[0].get("clarification_question")
+               or previous_items[0].get("question") or previous.text]
               if len(previous.answer["items"]) == 1
               else split_questions(prior.get("followup_question") or previous.text))
     if len(parts) != 1 or len(anchor) != 1:
@@ -971,8 +976,11 @@ def answer_question(db, text: str, context: dict, *, allow_history=True) -> dict
         if calculation and calculation.clarification:
             kind = ("competition_team_size" if calculation.request_size else
                     "competition_award" if calculation.request_award else "")
+            content = calculation.clarification
+            if calculation.result:
+                content = f"按手册，这个奖项的赛事基准分为{calculation.result}。{content}"
             results.append({"question": part, "status": "needs_clarification",
-                            "content": calculation.clarification, "citations": [],
+                            "content": content, "citations": calculation.citations,
                             "clarification_kind": kind})
             continue
         if calendar:

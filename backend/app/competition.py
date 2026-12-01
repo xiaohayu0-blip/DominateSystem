@@ -122,7 +122,8 @@ def competition_score(db, query, context):
         return CompetitionScore([base], f"{base_line[1]}分", f"{base_line[1]}分",
                                 "此数值是表中赛事基准分" + (f"，前提是{award_condition}" if award_condition else ""))
     if not rank:
-        return CompetitionScore([], clarification="请补充团队总人数和你的成员顺位。")
+        prompt = "请补充你在团队里的成员顺位。" if size else "请补充团队总人数和你的成员顺位。"
+        return CompetitionScore([base], result=f"{base_line[1]}分", clarification=prompt)
     team_rows = [(chunk, doc) for chunk, doc in rows if doc.id == document.id and chunk.location == TEAM_LOCATION]
     if len(team_rows) != 1:
         return None
@@ -141,7 +142,8 @@ def competition_score(db, query, context):
     if not candidates:
         return CompetitionScore([], clarification="请核对团队总人数和成员顺位。手册的分配表列出2至8人团队。")
     if len({value for _, _, value in candidates}) != 1:
-        return CompetitionScore([], clarification="这个顺位的分配系数会随团队总人数变化。请问团队一共几个人？",
+        return CompetitionScore([base], result=f"{base_line[1]}分",
+                                clarification="这个顺位的分配系数会随团队总人数变化。请问团队一共几个人？",
                                 request_size=True)
     coefficient = format(candidates[0][2].normalize(), "f")
     points = format((Decimal(base_line[1]) * Decimal(coefficient)).normalize(), "f")

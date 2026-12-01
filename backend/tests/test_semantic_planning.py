@@ -145,7 +145,7 @@ def test_scholarship_facets_reach_retrieval_and_answer_as_one_matter(client, mon
     assert all("国家奖学金" in query and "德育成绩" in query for query in queries)
 
 
-def test_independent_matters_still_have_separate_retrieval_and_status(client, monkeypatch):
+def test_independent_matters_share_one_visible_reply(client, monkeypatch):
     monkeypatch.setattr(settings(), "embedding_mode", "hash")
     signup(client, student())
     quote = "合成测试国家奖学金申请需要申请表。"
@@ -155,5 +155,6 @@ def test_independent_matters_still_have_separate_retrieval_and_status(client, mo
     monkeypatch.setattr(DeepSeekModel, "select_evidence", lambda _, query, evidence, **kwargs: {
         "answer": quote, "selections": [{"chunk_id": evidence[0]["chunk_id"], "quote": quote}]})
     items = ask(client, "国家奖学金要什么材料？出国签证怎么办？")["answer"]["items"]
-    assert [item["status"] for item in items] == ["answered", "missing_material"]
-    assert "签证" not in items[0]["question"] and "奖学金" not in items[1]["question"]
+    item, = items
+    assert item["status"] == "answered" and quote in item["content"]
+    assert item["question"] == "国家奖学金要什么材料？出国签证怎么办？"
