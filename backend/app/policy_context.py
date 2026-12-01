@@ -50,6 +50,11 @@ def policy_query(text):
     return text
 
 
+def national_award_competition_question(query):
+    return bool(re.search(r"国家(?:级)?奖学金|国奖", query) and re.search(r"竞赛|比赛|赛事|获奖|[特一二三]等奖", query)
+                and re.search(r"打分|评分|计分|得分|加分|几分|多少分", query))
+
+
 def position_score_roles(query):
     if not re.search(r"加[^，。；？?]{0,6}分|计分|得分|积几分", query):
         return set()
@@ -156,6 +161,10 @@ def named_policy_evidence(db, query):
 
 def search_policy_evidence(db, query, context):
     query = policy_query(query)
+    if national_award_competition_question(query):
+        # Numeric-only rows in the official score grid are meaningful alongside their merged anchors.
+        rows = published_chunks(db, Document.title.contains("国家奖学金"), Document.title.contains("打分表"))
+        return rows, "" if rows else "missing_material"
     evidence, special = retriever.search(db, query, context)
     if special in {"", "missing_material"}:
         extra = position_score_evidence(db, query) or leave_rule_evidence(db, query) or named_policy_evidence(db, query)

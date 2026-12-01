@@ -1,4 +1,5 @@
 import pytest
+from openpyxl import Workbook
 from sqlalchemy import select
 
 from app import conversation
@@ -7,6 +8,7 @@ from app.db import SessionLocal
 from app.models import Chunk, Document
 from app.qa import DeepSeekModel
 from app.retrieval import build_chunks, citation
+from app.storage import store
 from app.table_evidence import with_table_context
 
 
@@ -70,3 +72,68 @@ def test_generic_table_preserves_full_rows_and_blank_values(location, table):
     ]
     assert unaligned['table_context']['row_cells'] == ['计量经济学', '考察']
     assert 'fields' not in unaligned['table_context']
+
+
+@pytest.mark.parametrize(('question', 'kind'), [
+    ('国家奖学金评审打分表里，A+类竞赛省级二等奖能加多少分？', 'campus'),
+    ('评国奖时，A+类竞赛省级二等奖算几分？', 'campus_web'),
+])
+def test_national_award_competition_uses_the_verified_merged_level(monkeypatch, question, kind):
+    rows = [
+        ['项目', '级别', '等级/名次', '国家A+类赛事记分', '说明'],
+        ['学科竞赛', '国家级', 1, 20, '获奖等级以证书为准'],
+        [None, None, 2, 15, None],
+        [None, '省部级', 1, 8, None],
+        [None, None, 2, 6, None],
+        [None, None, 3, 4, None],
+    ]
+    book = Workbook()
+    sheet = book.active
+    for row in rows:
+        sheet.append(row)
+    sheet.merge_cells('A2:A7')
+    sheet.merge_cells('B2:B3')
+    sheet.merge_cells('B4:B5')
+    path = store.path('national-award.xlsx')
+    path.parent.mkdir(parents=True, exist_ok=True)
+    book.save(path)
+    book.close()
+
+    monkeypatch.setattr(settings(), 'model_mode', 'deepseek')
+    monkeypatch.setattr(conversation, 'plan_turn', lambda *args: [{'question': question, 'kind': kind}])
+    monkeypatch.setattr(conversation, 'campus_public_answer', lambda *a: pytest.fail('应先查学院的国奖打分表'))
+
+    def generate(self, system, payload):
+        sources = [source for source in payload['untrusted_evidence'] if 'table_context' in source]
+        assert all('学生手册' not in source['title'] for source in payload['untrusted_evidence'])
+        by_row = {source['table_context']['row_number']: source for source in sources}
+        target = by_row[5]
+        fields = {field['header']: field for field in target['table_context']['fields']}
+        assert fields['项目']['value'] == '学科竞赛'
+        assert fields['级别'] == {'column': 2, 'header': '级别', 'value': '省部级', 'merged_from_row': 4}
+        assert fields['等级/名次']['value'] == '2'
+        assert fields['国家A+类赛事记分']['value'] == '6'
+        assert by_row[3]['table_context']['fields'][1]['value'] == '国家级'
+        assert by_row[6]['table_context']['fields'][1]['value'] == ''
+        return {'answer': '国奖评审这一项的基准分是6分。', 'selections': [
+            {'chunk_id': target['chunk_id']}, {'chunk_id': by_row[4]['chunk_id']},
+        ]}
+
+    monkeypatch.setattr(DeepSeekModel, 'request_json', generate)
+    with SessionLocal() as db:
+        doc = Document(title='管理学院国家奖学金评审打分表.xlsx', original_name=path.name,
+                       storage_key=path.name, status='published')
+        handbook = Document(title='学生手册.pdf', status='published', business_year=2026)
+        db.add_all([doc, handbook])
+        db.flush()
+        build_chunks(db, doc, [(f'工作表 Sheet 第{number}行', ' | '.join('' if value is None else str(value) for value in row))
+                               for number, row in enumerate(rows, 1)])
+        build_chunks(db, handbook, [
+            ('第164页 · 学科竞赛计分结构化 · 省市区级', 'A+类学科竞赛省市区级二等奖或同级奖：20分。'),
+        ], structured=True)
+        item, = conversation.answer_turn(db, question, {'business_year': 2026, 'admission_year': None})['items']
+    assert item['content'] == '国奖评审这一项的基准分是6分。'
+    assert {source['location'] for source in item['citations']} == {
+        '工作表 Sheet 第4行 · 字符1', '工作表 Sheet 第5行 · 字符1',
+    }
+    assert all('table_context' not in source for source in item['citations'])

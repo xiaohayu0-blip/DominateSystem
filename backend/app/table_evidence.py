@@ -1,16 +1,21 @@
 import re
 from collections import defaultdict
+from zipfile import BadZipFile
 
+from lxml.etree import XMLSyntaxError
+from openpyxl import load_workbook
+from openpyxl.utils.exceptions import InvalidFileException
 from sqlalchemy import or_, select
 
-from .models import Chunk
+from .models import Chunk, Document
+from .storage import store, worksheet_vertical_merges
 
 TABLE_ROW = re.compile(r"(?P<table>工作表 .+ |表\d+)?第(?P<row>\d+)行(?: · 字符(?P<offset>\d+))?")
 CELL_SEPARATOR = re.compile(r"(?<= )\|(?= )|^\|(?= )|(?<= )\|$")
 HEADER_LABEL = re.compile(
     r"序号|类别|名称|姓名|年级|专业|班级|班主任(?:姓名|职称)?|辅导员(?:姓名)?|职称|岗位|职务|负责人|联系人|"
     r"课程|课程名称|考核方式|日期|时间|地点|单位|分值|得分|项目|指标|评分标准|评分项目|计分标准|"
-    r"加分标准|备注|说明|链接|地址|电话"
+    r"加分标准|级别|等级/名次|国家A\+类赛事记分|备注|说明|链接|地址|电话"
 )
 HEADER_SCAN_ROWS = 12
 
@@ -46,21 +51,48 @@ def table_header(rows, row_number, cells):
     return None
 
 
+def indexed_merges(db, selected_rows):
+    documents = {document for document, table in selected_rows if table.startswith("工作表 ")}
+    merges = {}
+    if not documents:
+        return merges
+    for document, storage_key in db.execute(select(Document.id, Document.storage_key).where(
+            Document.id.in_(documents), Document.storage_key.endswith(".xlsx", autoescape=True))):
+        try:
+            book = load_workbook(store.path(storage_key), read_only=True, data_only=True, keep_links=False)
+            try:
+                for sheet in book:
+                    key = (document, f"工作表 {sheet.title} ")
+                    if key in selected_rows:
+                        numbers = selected_rows[key]
+                        merges[key] = [(column, top, bottom) for column, top, bottom in worksheet_vertical_merges(sheet)
+                                       if any(top < number <= bottom for number in numbers)]
+            finally:
+                book.close()
+        except (OSError, ValueError, KeyError, BadZipFile, InvalidFileException, XMLSyntaxError):
+            # Older installations may have indexed rows without a readable original workbook.
+            continue
+    return merges
+
+
 def with_table_context(db, citations):
     matches = [TABLE_ROW.fullmatch(source.get("location") or "") if source.get("document_id") else None
                for source in citations]
-    requested = defaultdict(set)
+    selected_rows = defaultdict(set)
     for source, match in zip(citations, matches, strict=True):
         if match:
             table = match["table"] or ""
-            requested[(source["document_id"], table)].update(range(1, HEADER_SCAN_ROWS + 1))
-            number = int(match["row"])
-            requested[(source["document_id"], table)].update(range(max(1, number - 4), number + 1))
-    if not requested:
+            selected_rows[(source["document_id"], table)].add(int(match["row"]))
+    if not selected_rows:
         return citations
 
+    merges = indexed_merges(db, selected_rows)
     locations = defaultdict(set)
-    for (document, table), numbers in requested.items():
+    for (document, table), selected in selected_rows.items():
+        numbers = set(range(1, HEADER_SCAN_ROWS + 1))
+        for number in selected:
+            numbers.update(range(max(1, number - 4), number + 1))
+        numbers.update(top for _, top, _ in merges.get((document, table), ()))
         locations[document].update(f"{table}第{number}行" for number in numbers)
     filters = [
         (Chunk.document_id == document) & or_(
@@ -83,16 +115,25 @@ def with_table_context(db, citations):
             enriched.append(source)
             continue
         table, number = match["table"] or "", int(match["row"])
-        rows = tables.get((source["document_id"], table), {})
+        key = (source["document_id"], table)
+        rows = tables.get(key, {})
         context = {"table": table.strip() or "CSV", "row_number": number}
         cells = rows.get(number)
         if cells is not None:
             context["row_cells"] = cells
             if header := table_header(rows, number, cells):
                 header_row, labels, inferred = header
-                context.update(header_row=header_row, header_inferred=inferred, fields=[
+                fields = [
                     {"column": index, "header": label, "value": value}
                     for index, (label, value) in enumerate(zip(labels, cells, strict=True), 1)
-                ])
+                ]
+                for column, top, bottom in merges.get(key, ()):
+                    if not (header_row < top < number <= bottom and column <= len(fields)):
+                        continue
+                    field = fields[column - 1]
+                    anchor = rows.get(top)
+                    if field["header"] and not field["value"] and anchor and column <= len(anchor) and anchor[column - 1]:
+                        field.update(value=anchor[column - 1], merged_from_row=top)
+                context.update(header_row=header_row, header_inferred=inferred, fields=fields)
         enriched.append({**source, "table_context": context})
     return enriched

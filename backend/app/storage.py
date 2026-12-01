@@ -236,23 +236,25 @@ def embedded_image_ocr(archive, members, deadline: float) -> list[tuple[str, str
     return [(location, recognized[member].strip()) for location, member in members if recognized[member].strip()]
 
 
-def roster_merged_ranges(sheet, column: int):
+def worksheet_vertical_merges(sheet):
     from lxml import etree
     from openpyxl.utils.cell import range_boundaries
 
-    ranges = {}
     tag = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}mergeCell"
     with sheet.parent._archive.open(sheet._worksheet_path) as xml:
         for _, element in etree.iterparse(xml, events=("end",), resolve_entities=False, no_network=True):
             if element.tag == tag:
                 left, top, right, bottom = range_boundaries(element.attrib["ref"])
-                if left == right == column and 1 <= top < bottom <= 20000:
-                    ranges[top] = bottom
+                if left == right and 1 <= top < bottom <= 20000:
+                    yield left, top, bottom
             element.clear()
             parent = element.getparent()
             while parent is not None and element.getprevious() is not None:
                 del parent[0]
-    return ranges
+
+
+def roster_merged_ranges(sheet, column: int):
+    return {top: bottom for left, top, bottom in worksheet_vertical_merges(sheet) if left == column}
 
 
 def parse_file(path: Path, *, ocr_deadline: float | None = None) -> tuple[list[tuple[str, str]], str]:

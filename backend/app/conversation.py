@@ -7,7 +7,7 @@ from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
 from .config import settings
-from .policy_context import position_score_roles
+from .policy_context import national_award_competition_question, position_score_roles
 from .policy_scope import campus_web_sources
 from .progress import report_progress, report_question_event
 from .qa import (calendar_overview_answer, calendar_period, DeepSeekModel, InvalidEvidence, MissingEvidence, ModelFailure,
@@ -583,12 +583,15 @@ def prepare_turn(db, text, context):
         if kind == 'examples':
             items.append(introduction_item(db, question, context, examples=True))
             continue
-        if staff_lookup or lookup in ('roster', 'national_award_ranking') or any(CAMPUS_RULE.search(value)
+        award_competition = any(national_award_competition_question(value) for value in (original, question))
+        if award_competition and not national_award_competition_question(question):
+            question = original
+        if award_competition or staff_lookup or lookup in ('roster', 'national_award_ranking') or any(CAMPUS_RULE.search(value)
                or position_score_roles(value)
                or (CAMPUS_SCOPE.search(value) or school_name and school_name in value)
                and (CAMPUS_FACT.search(value) or SCHOOL_PROFILE.search(value)) for value in (original, question)):
             kind = 'campus'
-        if (not staff_lookup and lookup not in ('roster', 'person', 'national_award_ranking')
+        if (not award_competition and not staff_lookup and lookup not in ('roster', 'person', 'national_award_ranking')
                 and not any(CAMPUS_RULE.search(value) or CAMPUS_PROCEDURE.search(value) for value in (original, question))
                 and (task['kind'] == 'campus_web' or any(CAMPUS_DINING.search(value) or STUDY_PLACES.search(value)
                                                         for value in (original, question)))):

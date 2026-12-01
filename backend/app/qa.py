@@ -16,7 +16,7 @@ from .competition import TEAM_SIZE_REPLY, competition_score
 from .competition_catalog import competition_classification
 from .evidence_numbers import check_enumerated_counts, comparisons, normalized_numbers, quantities, scenario_quantities
 from .models import ApplicationSettings, Chunk, Document, Question
-from .policy_context import (clarification_for, policy_query, position_score_roles,
+from .policy_context import (clarification_for, national_award_competition_question, policy_query, position_score_roles,
                              roster_lookup_question, search_policy_evidence)
 from .policy_scope import scope_citations
 from .question_planning import grouped_questions, named_branch_reply, question_clauses
@@ -142,6 +142,8 @@ class DeepSeekModel:
             system += ("\n\n## 表格证据\n以同一行的列名和单元格对应关系为准。"
                        "table_context 标明表名、原表行号、表头行和按列对齐的原值。"
                        "通过同一行的其他列说明班级、人员、项目等关系，不串用不同表或不同记录的字段。"
+                       "merged_from_row 表示该值来自原表同列的合并单元格，用于解释本行条件。"
+                       "结论依赖合并值时，选取分值行及已提供的合并起始行原文。"
                        "空列名、空单元格或缺失的字段不能用相邻列补填；若 header_inferred 为 true，"
                        "结合表头和行内容核对列名，无法确认时说明资料未标明。引用仍以原文 lines 为准。")
         if retry:
@@ -920,6 +922,7 @@ def answer_question(db, text: str, context: dict, *, allow_history=True) -> dict
     last_user = next((turn["content"] for turn in reversed(context.get("history", [])) if turn["role"] == "user"), "")
     full_query = policy_query(retrieval_query(text, context))
     single_item = (context.get("_planned_task") or clarification_for(full_query)
+                   or national_award_competition_question(full_query)
                    or roster_lookup_question(full_query, lookup) or scholarship_request(full_query))
     parts = [text] if single_item else planned_questions(db, text, model)
     for part in parts:
@@ -957,8 +960,9 @@ def answer_question(db, text: str, context: dict, *, allow_history=True) -> dict
                 continue
         calendar = None if holiday_overview else calendar_period(db, query, context)
         assessment_citations, assessment = assessment_sources(db, query, context)
-        calculation = competition_score(db, query, context)
-        catalog = competition_classification(db, part, context.get("selected_year"))
+        award_competition = national_award_competition_question(query)
+        calculation = None if award_competition else competition_score(db, query, context)
+        catalog = None if award_competition else competition_classification(db, part, context.get("selected_year"))
         catalog_citations, catalog_grades, catalog_note = catalog or ([], (), "")
         if catalog_note and not catalog_citations:
             results.append({"question": part, "status": "missing_material",
