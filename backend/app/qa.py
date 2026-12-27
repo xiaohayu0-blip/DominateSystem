@@ -16,7 +16,6 @@ from .config import settings
 from . import prompts
 from .competition import TEAM_SIZE_REPLY, competition_score
 from .competition_catalog import competition_classification
-from .evidence_payload import pack_evidence, restore_selections
 from .evidence_numbers import check_enumerated_counts, comparisons, normalized_numbers, quantities, scenario_quantities
 from .models import ApplicationSettings, Chunk, Document, Question
 from .policy_context import (clarification_for, national_award_competition_question, policy_query, position_score_roles,
@@ -138,17 +137,12 @@ class DeepSeekModel:
             raise ModelFailure("model_unavailable") from exc
 
     def request_json(self, system: str, payload: dict) -> dict:
-        aliases = None
-        if "untrusted_evidence" in payload:
-            payload, aliases = pack_evidence(payload)
-        choice = self._request_chat(system, json.dumps(payload, ensure_ascii=False,
-                                                      separators=(",", ":") if aliases is not None else None),
+        choice = self._request_chat(system, json.dumps(payload, ensure_ascii=False),
                                     response_format={"type": "json_object"})
         content = None
         try:
             content = choice["message"]["content"]
-            parsed = json.loads(content)
-            return restore_selections(parsed, aliases) if aliases is not None else parsed
+            return json.loads(content)
         except (KeyError, IndexError) as exc:
             report_question_event("model_failure", warning=True, reason="missing_content")
             raise ModelFailure("model_unavailable") from exc

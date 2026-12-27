@@ -4,7 +4,6 @@ import sqlite3
 import sys
 import threading
 import time
-import httpx
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -26,26 +25,6 @@ cases = Path("../../outputs/ragas100")
 state = threading.local()
 original_search = retriever.search
 original_web = DeepSeekModel.request_web
-original_post = httpx.Client.post
-
-
-def measured_post(client, url, **kwargs):
-    response = original_post(client, url, **kwargs)
-    if str(url).endswith("/chat/completions") and hasattr(state, "usage"):
-        payload = kwargs.get("json", {})
-        messages = payload.get("messages", [])
-        user = messages[-1]["content"] if messages else ""
-        item = {"status": response.status_code, "time": int(time.time()),
-                "evidence": '"untrusted_evidence":' in user}
-        if response.is_success:
-            body = response.json()
-            item.update(usage=body.get("usage"), model=body.get("model"),
-                        time=body.get("created") or item["time"])
-        state.usage.append(item)
-    return response
-
-
-httpx.Client.post = measured_post
 
 
 def record_candidates(db, text, context):
@@ -93,7 +72,6 @@ def run(i):
         calls = []
         state.candidates = []
         state.web = False
-        state.usage = []
         start = time.monotonic()
         with track_progress(f.stem, lambda: calls.append(1)):
             result = answer_turn(db, q, ctx)
@@ -115,7 +93,6 @@ def run(i):
             "evidence": [c["excerpt"] for c in cites],
             "seconds": round(time.monotonic() - start, 2),
             "calls": len(calls),
-            "requests": state.usage,
         }
         print(i, row["statuses"], len(cites), flush=True)
         tmp = dst.with_suffix(".tmp")
