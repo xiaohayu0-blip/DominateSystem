@@ -1,0 +1,181 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none';style-src 'unsafe-inline';script-src 'unsafe-inline'">
+<title>管院智能体 · 100 题回归评测</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f6f5;color:#192e32;font:15px/1.65 "Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+main,header{max-width:1180px;margin:auto;padding:24px}aside{background:#0d3539;color:white}
+nav,.line,summary,.tools{display:flex;align-items:center;gap:12px;flex-wrap:wrap}nav{border-bottom:1px solid #ffffff32;padding:0 0 16px;color:#d1e6de}nav b,.line h2,summary .name{margin-right:auto}a{color:inherit;text-underline-offset:4px}
+h1{font-size:clamp(26px,4vw,40px);line-height:1.35;margin:22px 0 8px}h2{font-size:21px;margin:0}h3{font-size:16px;margin:8px 0}p{margin:8px 0}header p{color:#cce4df}
+section,.box,.row{background:white;border:1px solid #dbe4e2;border-radius:12px;padding:19px;margin-bottom:16px}section{scroll-margin:12px}
+.grid,.pair{display:grid;gap:14px;grid-template-columns:repeat(4,minmax(0,1fr))}.pair{grid-template-columns:repeat(2,minmax(0,1fr))}
+.box strong{display:block;font-size:30px;color:#006b5a}.box div{margin-top:6px}.old,.new,.quote{padding:14px;border-radius:8px;background:#f1f4f6;white-space:pre-wrap;overflow-wrap:anywhere}
+.new{background:#e9f6ef}.quote{background:#f7f6ef;margin:10px 0}.muted,small,footer{font-size:13px;color:#50666c}button,select,input{font:inherit;color:inherit;border:1px solid #b5c8c7;border-radius:7px;padding:7px 11px;background:white;max-width:100%}
+button,select,summary{cursor:pointer}button:hover,summary:hover{background:#edf6f4}button.active{background:#086859;color:white;border-color:#086859}
+.jump{border:0;padding:2px;color:#006859;text-decoration:underline;text-underline-offset:3px}.up{color:#007059;font-weight:bold}.down{color:#ac5019;font-weight:bold}
+.scroll{overflow:auto}table{border-collapse:collapse;width:100%;font-size:14px;white-space:nowrap}td,th{text-align:right;padding:7px 10px;border-bottom:1px solid #e5edeb}th{background:#f0f4f3;font-weight:500}td:first-child,th:first-child{position:sticky;left:0;text-align:left;background:white}tr:hover td{background:#f4f9f7}
+td small{display:block}.meter{height:6px;background:#d6dfdf;border-radius:4px;display:inline-block;width:75px;margin-right:12px;vertical-align:middle;overflow:hidden}.meter i{display:block;background:#128271;height:100%}
+.tools{gap:8px;margin:15px 0}input{flex:1;min-width:150px}.row{padding:0;margin:8px 0}.row>summary{padding:15px;flex-wrap:nowrap}
+summary{list-style:none;overflow-wrap:anywhere}summary:after{content:'＋';color:#007059}details[open]>summary:after{content:'−'}summary::-webkit-details-marker{display:none}.name{font-weight:bold;flex:1}.name small{display:block;font-weight:400}.id{font-weight:bold;color:#087364}.value{min-width:125px;text-align:right}.detail{padding:0 16px 16px}.detail details{border-top:1px solid #e0e7e5;padding:9px 0}.detail summary{justify-content:space-between;font-size:14px}.detail p{overflow-wrap:anywhere}.pair>div{min-width:0}.detail .quote{font-size:14px}.notes{border-left:3px solid #d29c4b;padding-left:12px;margin:12px 0}.label{background:#e9f5ef;padding:4px 9px;border-radius:5px;color:#126158}
+@media(max-width:800px){.grid{grid-template-columns:1fr 1fr}.row>summary{flex-wrap:wrap}.name{flex-basis:78%}.value{margin-left:auto}.meter{display:none}.pair{grid-template-columns:1fr}.box,section{padding:13px}main,header{padding:14px}td,th{padding:7px 6px}td:first-child{white-space:normal;min-width:116px;max-width:165px;overflow-wrap:anywhere}.tools>*{flex:1 1 40%}.tools input{flex-basis:100%}nav b{width:100%}nav{font-size:13px}.grid{gap:8px}.box strong{font-size:23px}.box{font-size:13px}}
+@media print{aside,header p,nav{background:white;color:black}.tools,nav a{display:none}section{break-inside:auto}.scroll{overflow:visible}.meter{display:none}td,th{padding:4px;font-size:11px}summary{break-after:avoid}}
+</style></head><body id="top"><aside><header><nav><b>管院智能体　/　Ragas 0.4.4</b><a href="#calendar">校历案例</a><a href="#interview">面试讲解</a><a href="#metrics">全部指标</a><a href="#docs">文件对比</a><a href="#items">逐题核对</a></nav>
+<h1>同一批 100 道题，优化前后表现如何？</h1>
+<p>14 份已发布文件　·　固定问题与参考答案　·　旧回答重新评分，新版后端重新作答　·　2026 年 12 月 26 日</p></header></aside>
+<main><div class="line"><h2 id="heading">全库对比</h2><button id="full" class="active">全部 100 题</button><button id="cal">校历 8 题</button></div>
+<p class="muted">大号数字为新版得分。变化按同一评测程序下的有效配对计算，单位为百分点。</p>
+<div id="cards" class="grid"></div>
+<section id="calendar"><h2>为什么以前会漏答节日？</h2>
+<p>学生说“第 3 周”是为了定位日期。旧程序却把它当成查询周次范围的请求，只取学期概览，计算起止日期后就结束了。两条记录来自同一份校历，区别在于一条写整个学期，另一条逐日列出节日。</p>
+<div class="notes">新版先确定所问的日期或星期，再从这一周的逐日记录中读取节日。原先漏答的 4 题都已在回答和引用中找到对应节日。节日标记本身不能证明当天放假。</div>
+<div class="tools" id="examples"></div><div id="example"></div></section>
+<section id="interview"><h2>面试讲解 · 怎样定位并修复校历漏答？</h2>
+<div class="quote">我用 Ragas 回归测试时发现，8 道校历题全部引用了校历，但其中 4 道问节日的题都只回答了日期范围。我对照了出题原文和实际引用，发现两边文件名一样，拿到的段落却不一样。原来代码看到学期和周次，就只查学期起止日期，推算出这一周的范围后直接返回。它把“第几周”这个定位条件当成了查询目标。我改成先解析日期、周次、星期和节日，再按问题需要从该周明细中取出对应的日期和标记。复测时四道题都答出了节日，并且能在引用中直接核对。</div>
+<h3>追问一 · 同一份 PDF 为什么保留多种粒度？</h3>
+<p>粒度就是一条记录包含多大范围的信息。总览能一次回答跨学期的问题，避免只召回某一周；明细保留日期、星期与节日的对应关系，避免从整页表格猜列。按周保存还能保留相邻日期，查“这周有什么节日”只需读取一条记录。</p>
+<div class="scroll"><table><thead><tr><th>本地记录</th><th>条数</th><th>保留的信息</th><th>典型用途</th></tr></thead><tbody>
+<tr><td>原始 OCR</td><td>5</td><td>两页 PDF 的识别文本</td><td>原文检索和核对</td></tr>
+<tr><td>学年总览</td><td>1</td><td>跨两个自然年的学年</td><td>这学年有哪些假期</td></tr>
+<tr><td>自然年总览</td><td>2</td><td>分别覆盖 2026 年和 2027 年</td><td>2027 年有哪些假期</td></tr>
+<tr><td>节假日说明</td><td>1</td><td>放假和调休以通知为准</td><td>标了节日是否放假</td></tr>
+<tr><td>学期与假期区间</td><td>5</td><td>两个教学学期、寒假、暑假、夏季学期</td><td>寒假一共多少天</td></tr>
+<tr><td>逐周明细</td><td>51</td><td>37 个教学周和 14 个其他周</td><td>定位具体日期、星期、节日</td></tr>
+</tbody></table></div>
+<p>合计 65 个片段。357 个日期写在 51 条周记录里，每条 7 天。没有为每一天新增数据库行，也没有改原 PDF 或重训向量模型。</p>
+<h3>追问二 · 旧逻辑为什么找不到明细？</h3>
+<p>旧代码根据“第二学期”和“第 3 周”选择区间查询，限定记录位置必须以“校历结构化 · 第二学期教学周”结尾。下方第二条多出了周次和日期，因此根本没进入候选。接着程序用开学日 2 月 22 日加 14 天，再往后数 6 天，得到 3 月 8 日到 14 日，随后直接返回。</p>
+<div class="old">旧选择　第二学期教学周<br>只提供整个学期的范围，无法证明哪一天标了妇女节。</div>
+<div class="new">新选择　第二学期教学周第3周 2027-03-08<br>包含“2027年3月8日 星期一（校历标记：妇女节）”及本周其他日期。</div>
+<h3>追问三 · 现在怎么判断查哪一层？</h3>
+<p>先区分定位条件和所问内容。“第二学期、第 3 周、星期一”定位到某一天，“什么节日”决定读取节日字段。程序在已发布且解析完成的校历周记录中按学年、学期、周次和日期匹配，遇到日期与星期冲突或多个学期均匹配时追问。只问假期总览或起止日期时仍保留原有总览和区间处理。涉及考试、调休等事项时交还其他查询流程。</p>
+<h3>追问四 · 如何证明有改善？</h3>
+<p>同一批 8 题，文件召回率前后均为 100%，语义召回率从 12.50% 升至 100%。这说明文件名相同不足以证明引用内容能回答问题。逐题核对第 032、034、036、037 题的回答和引用，两者都出现了所问的节日。</p>
+<p>仍有局限。校历回答相关性从 89.96% 降至 80.59%，事实 F1 为 46.00%。自动评审、参考答案覆盖范围和表述差异都可能影响结果。只有 8 道校历样本，不能外推所有问法。实际单日覆盖另由后端测试核对。</p></section>
+<section id="metrics"><div class="line"><h2>全部官方指标与配置</h2><span class="label" id="scope"></span></div>
+<p class="muted">23 个 Ragas 指标，其中噪声敏感度分别评估相关与无关证据，共 24 行。噪声敏感度越低越好。点击指标名查看各题变化。</p>
+<div class="scroll" id="table"></div>
+<details><summary>对照上一次报告的四项原始得分</summary><p>第一列沿用旧报告。第二列只改变评测方式，使用同一批旧回答。第三列使用相同新评测方式评估重新生成的回答。三列取共同有效题。</p><div class="scroll" id="legacy"></div></details></section>
+<section id="docs"><div class="line"><h2>按出题文件比较</h2><select id="docMetric" aria-label="选择文件对比指标"></select></div><p class="muted">按文件汇总全库题目，点击名称筛选题目。小样本得分受单题影响较大。</p><div class="scroll" id="group"></div></section>
+<section id="items"><div class="line"><h2>逐题核对</h2><span class="label" id="counter"></span></div>
+<div class="tools"><input id="q" type="search" placeholder="搜索题号、答案、资料" aria-label="搜索"><select id="doc" aria-label="文件"><option value="">全部文件</option></select><select id="key" aria-label="比较指标"></select>
+<select id="which" aria-label="变化"><option value="">全部变化</option><option value="gain">得分改善</option><option value="loss">得分下降</option><option value="same">分数持平</option><option value="blank">无有效配对</option><option value="missing">新版无引用</option></select><button id="reset">重置</button></div><div id="list"></div></section>
+<section><h2>如何读这份报告</h2>
+<p id="quality"></p>
+<p>复测沿用原 100 题的 answer_question 入口、本地 BGE 索引和配置的 DeepSeek Flash，使用本地数据库内存副本，各题没有对话历史。专项规则可以直接返回答案。这批分数未覆盖前端、线上服务或对话层的最终润色。其他文件的回答也可能随模型生成变化。</p>
+<p>评审采用 DeepSeek Flash，温度为 0，附加统一的中文语义说明。相同的评审输入复用缓存。班主任信息表从真实首行补充列名，两边使用同样规则。评审只看最终引用，文件名命中不代表找对段落。语义召回允许等价资料。原始出题片段只作参考，未补入项目引用。</p>
+<p>事实 F1 使用模型拆分和双向验证的事实，可能低估同义表述。答案准确度使用两种提示评估。文本相似度、精确匹配和翻译类分数只作辅助，英文分词对中文有限制。没有将各项相加成“准确率”。</p>
+<p>不适用项包括多轮智能体、工具轨迹、SQL、数据表输出、摘要、多模态、带引文标记的对齐及需自定量表的任务。未配置独立 HHEM 模型。仅使用 Ragas 官方评分，无自定义指标。旧记录没有保存候选列表，无法比较两次的候选排名。</p>
+</section><footer><a href="#top">回到顶部 ↑</a>　离线报告含学院资料和班主任信息，请留意分享范围。</footer></main>
+<script>
+const data=/*DATA*/;
+const labels={
+LLMContextRecall:'语义召回率',LLMContextPrecisionWithReference:'语义精确率 · 有参考',Faithfulness:'回答忠实度',FactualCorrectness:'事实 F1',
+AnswerAccuracy:'答案准确度',AnswerRelevancy:'回答相关性',AnswerCorrectness:'答案正确性',SemanticSimilarity:'语义相似度',
+LLMContextPrecisionWithoutReference:'语义精确率 · 无参考',ContextRelevance:'上下文相关性',ResponseGroundedness:'回答依据充分度',ContextEntityRecall:'实体召回率',
+IDBasedContextRecall:'来源文件召回率',IDBasedContextPrecision:'来源文件精确率',NoiseSensitivity:'噪声敏感度 · 相关 ↓',NoiseSensitivityIrrelevant:'噪声敏感度 · 无关 ↓',
+NonLLMContextRecall:'文本片段召回率',NonLLMContextPrecisionWithReference:'文本片段精确率',NonLLMStringSimilarity:'字符串相似度',ExactMatch:'完全匹配',StringPresence:'包含参考文本',BleuScore:'BLEU',ChrfScore:'chrF',RougeScore:'ROUGE-L'};
+const keys=Object.keys(labels), $=id=>document.getElementById(id), id=i=>String(i).padStart(3,'0');
+const esc=s=>String(s).replace(/[\x00-\x08\x0b-\x1f]/g,'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+const percent=n=>n==null?'—':(100*n).toFixed(2)+'%';
+const avg=a=>a.length?a.reduce((s,x)=>s+x,0)/a.length:null;
+const signal=(d,k)=>d==null?'':Math.abs(d)<.00005?'same':d*(k.startsWith('Noise')?-1:1)>0?'gain':'loss';
+function delta(d,k){
+ if(d==null)return '—';
+ const cl={gain:'up',loss:'down',same:'muted'}[signal(d,k)];
+ return '<span class="'+cl+'">'+(d>=.00005?'+':'')+(Math.abs(d)<.00005?0:d*100).toFixed(2)+'</span>'
+}
+function pair(rows,k){
+ const a=rows.filter(x=>Number.isFinite(x.before.scores[k])&&Number.isFinite(x.after.scores[k]));
+ const before=avg(a.map(x=>x.before.scores[k])),after=avg(a.map(x=>x.after.scores[k]));
+ return {n:a.length,before,after,d:a.length?after-before:null};
+}
+const grid=(cols,body)=>'<table><thead><tr>'+cols.map(c=>'<th>'+c+'</th>').join('')+'</tr></thead><tbody>'+body.map(row=>'<tr>'+row.map(c=>'<td>'+c+'</td>').join('')+'</tr>').join('')+'</tbody></table>';
+const button=(key,value,name)=>'<button class="jump" data-'+key+'="'+value+'">'+esc(name)+'</button>';
+function metrics(rows,link=true){
+ return grid(['官方指标','配对题数','优化前','优化后','变化 · 百分点'],keys.map(k=>{
+ const x=pair(rows,k);
+ return [(link?button('key',k,labels[k]):labels[k])+'<small>'+(k==='NoiseSensitivityIrrelevant'?'NoiseSensitivity · irrelevant':k)+'</small>',x.n,percent(x.before),percent(x.after),delta(x.d,k)]
+ }))
+}
+const names=['国家奖学金评选','国家奖学金打分表','2024 入伍指南','2026 秋季征兵','心理中心预约','2026–2027 校历','2026 学生手册','校本科生奖学金','班主任信息表','国家励志奖学金','安全责任告知书','寝室长管理办法','攀登奖学金','班主任管理办法'];
+const groups=names.map((name,i)=>data.filter(r=>r.doc===i));
+const cal=groups[5];
+let current=data;
+function overview(rows){
+ current=rows;
+ $('scope').textContent=$('heading').textContent=rows===data?'全库对比 · 100 题':'校历对比 · 8 题';
+ $('full').classList.toggle('active',rows===data);$('cal').classList.toggle('active',rows===cal);
+ $('cards').innerHTML=keys.slice(0,4).map(k=>{
+ const x=pair(rows,k);return '<div class="box">'+labels[k]+'<strong>'+percent(x.after)+'</strong><small>原 '+percent(x.before)+'</small><div>'+delta(x.d,k)+' 个百分点</div></div>'
+ }).join('');
+ $('table').innerHTML=metrics(rows);
+ $('legacy').innerHTML=grid(['指标','上次报告','旧回答重评','新回答复评','配对题数'],Object.entries({f1:'FactualCorrectness',faithfulness:'Faithfulness',recall:'IDBasedContextRecall',precision:'IDBasedContextPrecision'}).map(([name,k])=>{
+ const valid=rows.filter(x=>x.before.scores[k]!=null&&x.after.scores[k]!=null);
+ const x=pair(valid,k);return [labels[k],percent(avg(valid.map(r=>r.original[name]))),percent(x.before),percent(x.after),x.n]
+ }))
+}
+function group(){
+ const k=$('docMetric').value;
+ $('group').innerHTML=grid(['文件','题量','有效配对','优化前','优化后','变化 · 百分点'],groups.map((g,i)=>{
+ const x=pair(g,k);return [button('doc',i,names[i]),g.length,x.n,percent(x.before),'<span class="meter"><i style="width:'+percent(x.after)+'"></i></span>'+percent(x.after),delta(x.d,k)]
+ }))
+}
+const details=(title,body)=>'<details><summary>'+esc(title)+'</summary>'+body+'</details>';
+const quote=t=>'<div class="quote">'+esc(t)+'</div>';
+function answers(r){
+ return '<div class="pair">'+['before','after'].map((s,j)=>{
+ const x=r[s];
+ return '<div><h3>'+(j?'优化后':'优化前')+'</h3><div class="'+(j?'new':'old')+'">'+esc(x.response)+'</div>'+
+ x.contexts.map((c,i)=>details('引用 '+(i+1)+' · '+x.sources[i]+(j?' · '+x.locations[i]:''),quote(c))).join('')+
+ (!x.contexts.length?'<p class="down">后端未返回引用</p>':'')+'</div>'
+ }).join('')+'</div>'
+}
+function example(n){
+ const r=data[n-1];
+ $('example').innerHTML='<h3>'+id(n)+'　'+esc(r.question)+'</h3>'+answers(r)+'<p>'+button('q',n,'核对这道题的 24 项评分和评审记录')+'</p>';
+ document.querySelectorAll('#examples button').forEach(b=>b.classList.toggle('active',Number(b.dataset.example)===n))
+}
+function judgments(r){
+ return ['before','after'].map((s,j)=>'<h3>'+(j?'优化后':'优化前')+'</h3>'+Object.entries(r[s].judgments).map(([k,logs])=>details(labels[k]+' · '+logs.length+' 条模型输出',logs.map(quote).join(''))).join('')).join('')
+}
+function detail(r){
+ let x=r.after;
+ return '<div class="detail"><h3>Ragas 参考答案</h3>'+quote(r.reference)+details('出题原文 · '+r.source,quote(r.context))+answers(r)+
+ '<p class="muted">新版作答耗时 '+x.seconds+' 秒　·　后端模型调用 '+x.calls+' 次　·　'+(x.web?'进入网页搜索接口':'未进入网页搜索接口')+'</p>'+
+ details('新版通用检索候选 · '+x.candidates.length+' 次',x.candidates.map(c=>quote(c.query+'\n'+c.hits.map((hit,i)=>(i+1)+'　'+hit.source+'　'+hit.location).join('\n'))).join('')||'<p>没有经过通用检索接口，专项查表等路径可直接返回引用。</p>')+
+ details('逐项评分', '<div class="scroll">'+metrics([r],false)+'</div>'+ (Object.keys(x.errors).length?quote(JSON.stringify(x.errors,null,2)):''))+
+ details('评审记录 · 事实拆分、支持判断和语义召回',judgments(r))+'</div>'
+}
+function show(){
+ const k=$('key').value, d=$('doc').value, q=$('q').value.trim().toLowerCase(), filter=$('which').value;
+ const a=data.filter(r=>{if(d!==''&&r.doc!==+d)return false;
+ const v=signal(pair([r],k).d,k);
+ return (!filter||filter===v||filter==='blank'&&!v||filter==='missing'&&!r.after.sources.length)&&(!q||[id(r.id),r.question,r.reference,r.before.response,r.after.response,r.source,...r.after.contexts].join(' ').toLowerCase().includes(q))
+ });
+ $('counter').textContent=a.length+' / 100';
+ $('list').innerHTML=a.map(r=>{const x=pair([r],k);
+ return '<details class="row" id="r'+r.id+'"><summary><span class="id">'+id(r.id)+'</span><div class="name">'+esc(r.question)+'<small>'+names[r.doc]+'　·　'+labels[k]+(r.after.sources.length?'':'　·　无引用')+'</small></div><span class="value">'+percent(x.before)+' → '+percent(x.after)+'<br>'+delta(x.d,k)+'</span></summary></details>'}).join('')||'<p>没有匹配的题目。</p>';
+ for(const r of a){const el=$('r'+r.id);el.addEventListener('toggle',()=>{if(el.open&&!el.querySelector('.detail'))el.insertAdjacentHTML('beforeend',detail(r))})}
+}
+function reset(){for(const key of ['which','q','doc'])$(key).value='';$('key').value=keys[0]}
+for(const name of ['key','docMetric'])for(const k of keys)$(name).add(new Option(labels[k],k));
+names.forEach((n,i)=>$('doc').add(new Option(n,i)));
+$('docMetric').onchange=group;
+$('full').onclick=()=>overview(data);$('cal').onclick=()=>overview(cal);
+$('examples').innerHTML=[[36,'妇女节'],[32,'中秋节'],[34,'元旦'],[37,'劳动节']].map(([i,name])=>'<button data-example="'+i+'">'+id(i)+' '+name+'</button>').join('');
+$('quality').innerHTML='全部 100 题均有回答。新版 '+data.filter(r=>r.after.sources.length).length+' 题有引用。第 '+button('q',50,'050')+' 题在候选中找到了学生手册，最终回答没有返回引用。4 项无法计算的分数显示为横线，不参与成对均值。其他指标保留官方返回值。';
+$('q').oninput=show;for(const i of ['doc','key','which'])$(i).onchange=show;
+$('reset').onclick=()=>{reset();show()};
+document.addEventListener('click',e=>{
+ const a=e.target.dataset;if(!a)return;
+ if(a.example){example(+a.example);return}
+ if(a.doc!==undefined||a.key||a.q){
+ reset();
+ if(a.key){$('key').value=a.key;if(current===cal)$('doc').value='5'}
+ if(a.doc!==undefined){$('doc').value=a.doc;$('key').value=$('docMetric').value}
+ show();let dest=$('items');
+ if(a.q){dest=$('r'+a.q);dest.open=true}
+ dest.scrollIntoView({block:'start'})
+ }
+});
+overview(data);example(36);group();show();
+</script></body></html>

@@ -6,6 +6,7 @@ from random import choice
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
+from .calendar_query import calendar_lookup
 from .config import settings
 from .policy_context import national_award_competition_question, position_score_roles
 from .policy_scope import audience, campus_web_sources
@@ -662,6 +663,12 @@ def prepare_turn(db, text, context):
         if TECHNICAL_LIMIT_QUESTION.search(question):
             items.extend(policy_answer(db, question, scope)['items'])
             continue
+        # A planner may classify a day lookup as general knowledge or shorten a compound question.
+        if not branches and not staff_lookup and not person_lookup and not TECHNICAL_LIMIT_QUESTION.search(original):
+            dated = calendar_lookup(db, original, scope)
+            if dated:
+                items.append({"question": original, **dated})
+                continue
         if kind == 'campus':
             aggregate = action in ('all', 'all_previous') or action == 'select_previous' and len(branches) > 1
             allowed_awards = scholarship_branches('、'.join(selected or branches) or original)

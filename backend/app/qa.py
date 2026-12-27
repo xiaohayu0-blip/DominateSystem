@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo
 import httpx
 from sqlalchemy import func, select
 
+from .calendar_query import calendar_lookup
 from .config import settings
 from .competition import TEAM_SIZE_REPLY, competition_score
 from .competition_catalog import competition_classification
@@ -957,6 +958,10 @@ def answer_question(db, text: str, context: dict, *, allow_history=True) -> dict
             results.append({"question": part, **ranking, "_compose": True})
             continue
         report_progress("searching")
+        dated = calendar_lookup(db, part, context)
+        if dated:
+            results.append({"question": part, **dated})
+            continue
         holiday_overview = bool(CALENDAR_OVERVIEW_QUERY.search(query))
         if holiday_overview:
             overview = calendar_overview_answer(db, query, context)
