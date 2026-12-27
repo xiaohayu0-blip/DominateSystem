@@ -72,6 +72,19 @@ class ExtractiveMock:
         return {"selections": [{"chunk_id": x["chunk_id"], "quote": x["excerpt"]} for x in evidence[:3]]}
 
 
+def number_evidence(source: dict) -> dict:
+    """Keep original citation offsets while separating editorial notes from facts."""
+    data = source.copy()
+    lines, notes = {}, {}
+    for index, line in enumerate(data.pop("excerpt").split("\n"), 1):
+        target = notes if line.lstrip().startswith(("整理说明：", "整理说明:", "本表只列")) else lines
+        target[index] = line
+    data["lines"] = lines
+    if notes:
+        data["limitations"] = notes
+    return data
+
+
 class DeepSeekModel:
     def select_evidence(self, question: str, evidence: list[dict], *, retry: bool = False, query_context: dict | None = None) -> dict:
         system = prompts.prompt(
@@ -84,8 +97,7 @@ class DeepSeekModel:
             prompts.CALENDAR_FACTS if re.search(r"校历|教学周|寒假|暑假", question) else "",
             "## 重试要求\n" + prompts.RETRY if retry else "",
         )
-        numbered = [{**source, "lines": dict(enumerate(source["excerpt"].split("\n"), 1))}
-                    for source in evidence]
+        numbered = [number_evidence(source) for source in evidence]
         return self.request_json(system, {"question": scrub(question), "untrusted_evidence": numbered, **(query_context or {})})
 
     def group_questions(self, text: str, clauses: list[str]) -> dict:

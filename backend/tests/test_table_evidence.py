@@ -18,7 +18,7 @@ def test_person_lookup_sends_the_matched_rows_with_their_own_columns(monkeypatch
     monkeypatch.setattr(conversation, 'plan_turn', lambda *args: [{'question': question, 'kind': 'campus'}])
 
     def generate(self, system, payload):
-        source = next(s for s in payload['untrusted_evidence'] if '王双喜' in s['excerpt'])
+        source = next(s for s in payload['untrusted_evidence'] if '王双喜' in '\n'.join(s['lines'].values()))
         table = source['table_context']
         assert (table['table'], table['row_number'], table['header_row']) == ('工作表 名单', 12, 2)
         assert table['fields'] == [

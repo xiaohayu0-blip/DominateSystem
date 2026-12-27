@@ -1,4 +1,4 @@
-"""Render the paired formal-entry replay as a self-contained HTML report."""
+"""Render the three formal-entry replays as a self-contained HTML report."""
 
 import json
 from pathlib import Path
@@ -17,7 +17,7 @@ def collect():
     for case in cases:
         i = case["id"]
         row = {key: case[key] for key in ("id", "doc", "source", "question", "reference")}
-        for side in ("before", "after"):
+        for side in ("before", "after", "third"):
             answer = ROOT / side / f"answer{i:03}.json"
             grade = ROOT / f"{side}{i:03}.json"
             if answer.exists() and grade.exists():
@@ -33,8 +33,13 @@ def collect():
 
 if __name__ == "__main__":
     rows = collect()
-    paired = sum("before" in row and "after" in row for row in rows)
+    if len({row["id"] for row in rows}) != 100:
+        raise ValueError("Duplicate question IDs")
+    for row in rows:
+        for side in ("before", "after", "third"):
+            if side not in row or row[side]["scores"].keys() != row["before"]["scores"].keys():
+                raise ValueError(f"Incomplete run: {side} / {row['id']}")
     template = Path(__file__).with_name("conversation_report.html").read_text(encoding="utf-8")
     payload = json.dumps(rows, ensure_ascii=False, allow_nan=False).replace("<", r"\u003c")
-    (ROOT / "正式对话100题对比.html").write_text(template.replace("/*DATA*/", payload), encoding="utf-8")
-    print(f"Paired rows: {paired}/100")
+    (ROOT / "正式对话100题三轮对比.html").write_text(template.replace("/*DATA*/", payload), encoding="utf-8")
+    print("100 questions, 3 runs, 24 metrics")

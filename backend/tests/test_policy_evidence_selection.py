@@ -27,7 +27,7 @@ def test_position_score_uses_the_individual_role_rule(monkeypatch, question):
 
     def generate(self, system, payload):
         source = payload['untrusted_evidence'][0]
-        assert '0-9 分/学期' in source['excerpt']
+        assert '0-9 分/学期' in '\n'.join(source['lines'].values())
         assert '个人分、班级分、分项上限和总分分别处理' in system
         return {'answer': '由学院认定，每学期 0–9 分。', 'selections': [{'chunk_id': source['chunk_id']}]}
 

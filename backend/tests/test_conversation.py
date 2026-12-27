@@ -41,7 +41,7 @@ def test_complete_question_controls_campus_lookup(monkeypatch, question, title, 
             return {'tasks': [{'kind': 'campus', 'lookup': 'other', 'question': question,
                                'clauses': list(range(len(payload['clauses'])))}]}
         assert payload['question'] == question
-        source = next(source for source in payload['untrusted_evidence'] if rule == source['excerpt'])
+        source = next(source for source in payload['untrusted_evidence'] if rule == '\n'.join(source['lines'].values()))
         assert all('打分表' not in row['title'] for row in payload['untrusted_evidence'])
         return {'answer': rule, 'selections': [{'chunk_id': source['chunk_id']}]}
 

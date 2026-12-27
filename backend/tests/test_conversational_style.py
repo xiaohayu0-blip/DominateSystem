@@ -37,8 +37,9 @@ def test_live_adapter_requests_friendly_style_without_weakening_policy_constrain
     assert_markdown_system_prompt(system)
     assert '管小智' in system and '颜文字' in system
     assert '严肃事项' in system and '不用表情或玩笑' in system
-    assert '影响结论的数值、单位、否定、例外' in system
-    assert '引用保持原文' in system and '复杂事项按需分行' in system
+    assert '影响结论的数值、单位、边界、否定、例外' in system
+    assert '引用保持原文' in system and '多项内容按需分行' in system
+    assert '能一句话说清就只写一句' in system and '答完整就结束' in system
 
 
 
