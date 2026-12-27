@@ -7,6 +7,8 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+import httpx
+
 sys.path.insert(0, os.getenv("RAGAS_APP_ROOT", str(Path.cwd())))
 os.environ.update(HF_HUB_OFFLINE="1", DATABASE_URL="sqlite:///runtime/demo.db", MODEL_MODE="deepseek")
 from app.config import settings
@@ -25,6 +27,30 @@ cases = Path("../../outputs/ragas100")
 state = threading.local()
 original_search = retriever.search
 original_web = DeepSeekModel.request_web
+original_post = httpx.Client.post
+
+
+def measured_post(client, url, **kwargs):
+    response = original_post(client, url, **kwargs)
+    if str(url).endswith("/chat/completions") and hasattr(state, "usage"):
+        payload = kwargs.get("json", {})
+        messages = payload.get("messages", [])
+        user = messages[-1]["content"] if messages else ""
+        item = {"status": response.status_code, "time": int(time.time()),
+                "evidence": '"untrusted_evidence":' in user}
+        if item["evidence"]:
+            item["target_count"] = len(json.loads(user).get("targets", []))
+        if response.is_success:
+            body = response.json()
+            item.update(usage=body.get("usage"), model=body.get("model"),
+                        time=body.get("created") or item["time"])
+        state.usage.append(item)
+        if response.status_code == 402:
+            raise RuntimeError("DeepSeek balance exhausted; resume after recharging")
+    return response
+
+
+httpx.Client.post = measured_post
 
 
 def record_candidates(db, text, context):
@@ -72,6 +98,7 @@ def run(i):
         calls = []
         state.candidates = []
         state.web = False
+        state.usage = []
         start = time.monotonic()
         with track_progress(f.stem, lambda: calls.append(1)):
             result = answer_turn(db, q, ctx)
@@ -93,6 +120,7 @@ def run(i):
             "evidence": [c["excerpt"] for c in cites],
             "seconds": round(time.monotonic() - start, 2),
             "calls": len(calls),
+            "requests": state.usage,
         }
         print(i, row["statuses"], len(cites), flush=True)
         tmp = dst.with_suffix(".tmp")

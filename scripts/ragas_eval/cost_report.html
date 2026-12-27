@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>管小智 · 九模块提示词 100 题对照</title>
+<style>
+:root{color-scheme:dark;--old:#9bacbf;--new:#50ddbd;--line:#303b4c;--panel:#161f2c;--dim:#abbbcf}
+*{box-sizing:border-box}body{background:#0c121d;color:#f1f5fb;margin:0;font:15px/1.65 system-ui,"Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1120px;margin:auto;padding:36px 24px}h1{font-size:clamp(26px,4vw,39px);line-height:1.3;margin:8px 0}h2{margin:32px 0 10px;font-size:21px}h3,p{margin:5px 0}small,p,label{color:var(--dim)}a{color:#98caff}nav,.tools{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin:14px 0}
+button,select,input{font:inherit;color:inherit;background:#202d40;border:1px solid #43526a;border-radius:8px;padding:7px 10px;max-width:100%}button,summary{cursor:pointer}
+.grid,.answers{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}.answers{grid-template-columns:repeat(2,minmax(0,1fr))}
+article,details,.panel{background:var(--panel);border:1px solid var(--line);border-radius:13px;padding:16px;margin:10px 0}
+.grid article{margin:0}.big{font-size:25px;font-weight:650}.old{color:var(--old)}.new,.good{color:var(--new)}.bad{color:#ffa48f}
+.wrap{overflow:auto}table{border-collapse:collapse;white-space:nowrap;width:100%}th,td{text-align:right;padding:8px;border-bottom:1px solid var(--line)}th:first-child,td:first-child{text-align:left}th{color:var(--dim);font-weight:500}
+.bar{height:6px;background:#263549;border-radius:3px;margin:6px 0}.bar i{display:block;height:100%;border-radius:3px}
+.chart{min-width:670px;padding:12px 0 0 32px}.plot,.ticks{display:grid;grid-template-columns:repeat(10,1fr);text-align:center}
+.plot{position:relative;height:180px;background:repeating-linear-gradient(to top,var(--line) 0 1px,transparent 1px 25%);border-bottom:1px solid #637184}
+.ticks{font-size:12px;color:var(--dim);padding-top:5px}.axis{position:absolute;right:101%;height:100%;display:flex;flex-direction:column;justify-content:space-between;line-height:0;color:var(--dim);font-size:12px}
+.bin{height:100%;border:0;background:transparent;padding:0;display:flex;align-items:end;justify-content:center;gap:4px}.bin:hover,.bin:focus-visible{background:#ffffff14}.bin i{width:30%;border-radius:3px 3px 0 0}
+pre{font:inherit;white-space:pre-wrap;overflow-wrap:anywhere;background:#0d1521;border-radius:8px;padding:12px;margin:8px 0}
+summary{overflow-wrap:anywhere}summary small{display:block;margin:5px 0 0 18px}.answers section{min-width:0}.answers details{font-size:14px;padding:9px}#search{flex:1}#note{border-left:3px solid var(--new);padding-left:14px;margin:18px 0}
+@media(max-width:750px){main{padding:18px 12px}.grid,.answers{grid-template-columns:1fr}article,details,.panel{padding:12px}.tools{gap:7px}.big{font-size:22px}#search{flex-basis:100%}.wrap.histo:after{content:"左右滑动查看全部分数段";color:var(--dim);font-size:12px}}
+</style>
+<main>
+<header><span class="new">管小智　/　RAGAS 0.4.4　/　100 题 · 旧版实测记录与新版复测</span>
+<h1>提示词从 25 个精简到 9 个</h1>
+<p>相同题目与参考答案 · 正式对话入口 · DeepSeek Flash · <span class="old">■ 优化前</span>　<span class="new">■ 优化后</span></p>
+<nav><a href="#cost">用量与费用</a><a href="#quality">回答质量</a><a href="#items">逐题对照</a><a href="#method">统计口径</a></nav></header>
+<div class="tools"><label for="scope">对比范围</label><select id="scope"><option value="all">全部 100 题</option><option value="match">两版候选一致且均调用证据问答</option><option value="local">两版均未尝试联网</option><option value="web">至少一版尝试联网</option><option value="ppt">PPT 出题资料</option></select></div>
+<article><div class="tools"><label for="rate">两版统一输入缓存命中率</label><b class="new" id="rateText"></b><input id="rate" type="range" min="0" max="100" step="0.01" style="flex:1;min-width:120px"><button id="base">恢复旧版命中率</button><button id="zero">全部未命中</button></div>
+<p>默认采用旧版全卷实测命中率。拖动滑块只改变统一计价的假设，实测用量和评分保持不变。</p></article>
+<div class="grid" id="cards"></div><div id="note"></div><p id="qualityNote"></p>
+<details><summary>如何区分统一计价与当次费用？</summary>
+<p>统一计价给两版套用相同的输入缓存命中率和空闲单价，隔离缓存价格差异。每百万输入 Token 的折算单价为 1 − 0.98 × 命中率（元）。输出每百万 Token 4 元。</p>
+<p>当次费用按每次返回的缓存命中量折算。命中输入比未命中便宜 98%，旧版已经多次运行，新版前缀有变化。实际缓存状态没有人为清空或预热，价差不能直接外推到全年。</p>
+<p id="breakeven"></p></details>
+<h2 id="cost">Token 去了哪里</h2>
+<div class="panel"><div id="meter"></div><div class="wrap" id="costs"></div>
+<p>证据问答输入是总输入的一部分，包含系统提示、问题及资料。按实际缓存计价使用接口返回的命中数。全未命中情景保持相同输入、输出量，只关闭缓存折扣。</p></div>
+<details><summary>第一轮任务规划用在了哪里？</summary>
+<p id="targets"></p><p>旧版会根据“奖学金”和“多少”等词追加金额规则。新版按所问项目作答，保留结构化数据协议。可查看第 064 题的金额与比例、第 066 题的公示时间，核对两版回答与调用次数。</p></details>
+<h2 id="quality">回答质量 · 百分制</h2>
+<p>按查询路径拆开看忠实度。点击上方“对比范围”可查看对应路径的全部分数和费用。</p>
+<div id="split" class="panel wrap"></div><p id="noRefs"></p><div id="mainScores" class="panel wrap"></div>
+<div class="panel">
+<div class="tools"><label for="metric">分数分布</label><select id="metric"></select><span class="old">■ 优化前</span><span class="new">■ 优化后</span></div>
+<p id="desc"></p>
+<div id="hist"></div>
+<p>每档含左端、不含右端，最后一档含 100 分。点击柱组查看任一版落入该档的题目。</p>
+</div>
+<details><summary>展开全部 24 项 Ragas 指标及缺分原因</summary><div id="allScores" class="wrap"></div><p id="gaps"></p></details>
+<h2 id="items">逐题对照</h2>
+<div class="tools"><input id="search" type="search" aria-label="搜索题号或关键词" placeholder="题号、问题、文件或回答"><select id="order" aria-label="排序"><option value="id">按题号</option><option value="token">输入减少最多</option><option value="fee">统一费用增加最多</option><option value="down">所选指标下降最多</option><option value="up">所选指标上升最多</option></select><button id="reset">清除筛选</button></div>
+<div class="tools"><button id="focus">展开 014、041、093、100</button><button id="scopeCases">查看易误判问题 048、064、066</button></div>
+<p id="found"></p><div id="list"></div>
+<h2 id="method">统计口径</h2>
+<p>北京时间 /*DATES*/。旧版沿用上轮 25 模块原始记录（costold），基线为 88d400d 对应的工作区。新版单独运行 100 题，均调用 conversation.answer_turn。两版保留相同的资料结构和默认 Top 8。</p>
+<p>新版统一任务规划与原句分组。第一轮从问题中提取所问项目，证据问答复用通过原句核对的项目。表格和名册按数据字段加载规则，联网搜索与候选核验共用一个模块。</p>
+<p>/*RETRIES*/</p>
+<p>用量取自各次对话请求的 usage，包括分流、查证、联网及合并。按北京时间和 <a href="https://api-docs.deepseek.com/zh-cn/quick_start/pricing/">DeepSeek 官方单价</a>折算人民币，未对账。每百万 Token 空闲时段命中输入 0.02 元、未命中输入 1 元、输出 4 元，高峰翻倍。服务端联网工具返回内容计入 Token。未计 Ragas 裁判调用、服务器与本地计算。</p>
+<p>两版分别作答，缓存热度、模型随机性和联网内容可能不同。候选一致筛选仅比较两版记录到的非空检索列表，不保证所有输入相同。Ragas 使用最终引用评估上下文。每项均分只比较两版都有有效值的题目，空值显示为 —。噪声敏感度越低越好。</p>
+</main>
+<script>
+const data=/*DATA*/;
+
+const titles={Faithfulness:"忠实度",AnswerRelevancy:"答案相关性",LLMContextPrecisionWithReference:"上下文精确率",LLMContextRecall:"上下文召回率",AnswerCorrectness:"答案正确性",FactualCorrectness:"事实 F1",AnswerAccuracy:"答案准确度",IDBasedContextRecall:"文件召回率",IDBasedContextPrecision:"文件精确率"};
+Object.assign(titles,{
+ LLMContextPrecisionWithoutReference:'上下文精确率（无参考答案）',ContextEntityRecall:'上下文实体召回率',
+ ContextRelevance:'上下文相关性',ResponseGroundedness:'回答依据充分度',
+ NoiseSensitivity:'噪声敏感度（相关上下文）',NoiseSensitivityIrrelevant:'噪声敏感度（无关上下文）',
+ SemanticSimilarity:'语义相似度',NonLLMContextPrecisionWithReference:'上下文精确率（文本匹配）',
+ NonLLMContextRecall:'上下文召回率（文本匹配）',NonLLMStringSimilarity:'字符串相似度',
+ ExactMatch:'完全匹配',StringPresence:'参考文本包含率',BleuScore:'BLEU',ChrfScore:'chrF',RougeScore:'ROUGE'
+});
+const descriptions={
+ Faithfulness:'回答中的说法有多少能在引用资料里找到依据？',
+ AnswerRelevancy:'回答与用户所问有多相关？',
+ LLMContextPrecisionWithReference:'排在前面的引用片段是否对回答问题有用？',
+ LLMContextRecall:'引用片段覆盖了参考答案中的多少信息？',
+ AnswerCorrectness:'结合事实与语义，回答与参考答案有多一致？',
+ FactualCorrectness:'兼顾回答中匹配的事实比例和参考事实覆盖程度。'
+};
+
+const $=id=>document.getElementById(id);
+const sides=['old','new'],names=['优化前','优化后'];
+const esc=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+const fmt=x=>x.toLocaleString('zh-CN'),money=x=>'¥'+(x/1e8).toFixed(5);
+const pct=x=>Number.isFinite(x)?(100*x).toFixed(2):'—';
+const signed=x=>(x>0?'+':'')+x.toFixed(2);
+const diff=(a,b)=>a?signed(100*(b-a)/a)+'%':'—';
+const sum=(arr,fn)=>arr.reduce((t,r)=>t+fn(r),0);
+const keys=Object.keys(titles);
+const baseline=sum(data,r=>r.old.u.hit)/sum(data,r=>r.old.u.prompt);
+let rate=baseline;
+function standardized(u){return u.prompt*(100-98*rate)+u.output*400}
+function applyRate(v){
+ rate=v;$('rate').value=v*100;
+ $('rateText').textContent=pct(rate)+'%';
+ for(const r of data)for(const s of sides)r[s].u.standard=standardized(r[s].u);
+ costs(scope());list();
+}
+$('rate').oninput=e=>applyRate(+e.target.value/100);
+$('base').onclick=()=>applyRate(baseline);
+$('zero').onclick=()=>applyRate(0);
+const scope=()=>data.filter(r=>{
+ const v=$('scope').value;
+ if(v==='match')return r.same&&r.old.u.selections&&r.new.u.selections;
+ if(v==='local')return !r.old.web&&!r.new.web;
+ if(v==='web')return r.old.web||r.new.web;
+ if(v==='ppt')return /\.pptx?$/i.test(r.source);
+ return v==='all'||String(r.doc)===v;
+});
+for(const [id,title] of new Map(data.map(r=>[r.doc,r.source])))$('scope').add(new Option(title,id));
+for(const k of keys)$('metric').add(new Option(titles[k],k));
+$('metric').value='AnswerCorrectness';
+const table=(cols,rows)=>'<table><thead><tr>'+cols.map(t=>'<th>'+t+'</th>').join('')+'</tr></thead><tbody>'+rows.map(a=>'<tr>'+a.map(x=>'<td>'+x+'</td>').join('')+'</tr>').join('')+'</tbody></table>';
+const pair=(a,b)=>'<span class="old">'+a+'</span> → <span class="new">'+b+'</span>';
+const tone=(x,lower=false)=>x===0?'':(x>0)!==lower?'good':'bad';
+function costs(rows){
+ const totals=k=>sides.map(s=>sum(rows,r=>r[s].u[k]));
+ const items={prompt:'总输入 Token',evidence:'其中 · 证据问答输入',hit:'其中 · 缓存命中',miss:'其中 · 缓存未命中',output:'输出 Token',total:'总 Token',calls:'模型请求次数',searches:'联网搜索次数',fetches:'网页抓取次数',standard:'统一命中率费用',fee:'最终作答按当次缓存折算',cold:'全未命中情景'};
+ const unit=k=>['fee','cold','standard'].includes(k)?money:fmt;
+ $('cards').innerHTML=['total','standard','fee'].map(k=>{
+  const [a,b]=totals(k);
+  return '<article><small>'+items[k]+' · '+rows.length+' 题</small><div class="big '+tone(b-a,true)+'">'+diff(a,b)+'</div>'+pair(unit(k)(a),unit(k)(b))+'</article>';
+ }).join('');
+ const [x,y]=totals('evidence'),[a,b]=totals('prompt'),[c,d]=totals('hit');
+ $('note').textContent='证据问答输入 '+fmt(x)+' → '+fmt(y)+' Token（'+diff(x,y)+'）。全部输入的缓存命中率 '+(a?pct(c/a):'—')+'% → '+(b?pct(d/b):'—')+'%。缓存命中单价仅为未命中的 1/50，旧版已有历史缓存，两次费用不能代表长期水平。';
+ const [f]=totals('fee'),[,cold]=totals('cold');
+ const threshold=(cold-f)/(b*98);
+ $('breakeven').textContent=!b?'':threshold>1?'保持本轮输出量，即使全部输入命中缓存，也无法达到旧版费用。':threshold<=0?'即使优化版全部未命中，按本轮用量也不高于旧版本轮费用。':'保持优化版本轮输入和输出量、同一空闲时段单价，若要与旧版本轮费用持平，优化版输入命中率需要达到约 '+pct(threshold)+'%。这只是盈亏平衡点，不能预测命中率。';
+ const requests=rows.flatMap(r=>r.new.requests).filter(x=>x.evidence);
+ $('targets').textContent='所选范围内，新版有 '+requests.length+' 次证据问答，其中 '+requests.filter(x=>x.target_count>0).length+' 次收到了从原句核对过的明确项目。未提取到有效项目时仍按完整问题回答。';
+ const max=Math.max(1,...totals('total'));
+ $('meter').innerHTML=sides.map((s,i)=>'<small>'+names[i]+' · '+fmt(totals('total')[i])+' Token</small><div class="bar"><i style="background:var(--'+s+');width:'+100*totals('total')[i]/max+'%"></i></div>').join('');
+ $('costs').innerHTML=table(['项目','优化前','优化后','变化'],Object.entries(items).map(([k,label])=>{
+  const [a,b]=totals(k);
+  return [label,unit(k)(a),unit(k)(b),diff(a,b)];
+ }));
+}
+const valid=(r,k)=>sides.every(s=>Number.isFinite(r[s].scores[k]));
+const bucket=x=>Math.max(0,Math.min(9,Math.floor(x*10)));
+const range=n=>n===9?'90–100':n*10+'–<'+(n+1)*10;
+let target=null,focus=null;
+function quality(rows){
+ const cols=['Ragas 指标','有效题数','优化前','优化后','变化（分）'];
+ const concise=['AnswerCorrectness','FactualCorrectness','Faithfulness'].map(k=>{
+  const v=rows.filter(r=>valid(r,k));
+  return titles[k]+' '+(v.length?signed(100*sum(v,r=>r.new.scores[k]-r.old.scores[k])/v.length)+' 分':'—');
+ });
+ $('qualityNote').textContent='平均得分变化　'+concise.join('　·　');
+ $('noRefs').textContent='未返回引用的题目　'+sides.map((s,i)=>names[i]+' '+(rows.filter(r=>!r[s].sources.length).map(r=>String(r.id).padStart(3,'0')+(r[s].web?'（联网）':'（校内）')).join('、')||'无')).join('　·　')+'。展开全部指标可查看缺分。';
+ const split=[['两版均未联网',rows.filter(r=>!r.old.web&&!r.new.web)],['至少一版尝试联网',rows.filter(r=>r.old.web||r.new.web)]];
+ $('split').innerHTML=table(['路径','有效题数','旧版忠实度','新版忠实度','变化（分）'],split.filter(([,rs])=>rs.length).map(([name,rs])=>{
+  const v=rs.filter(r=>valid(r,'Faithfulness'));
+  const [a,b]=sides.map(s=>sum(v,r=>r[s].scores.Faithfulness)/v.length);
+  return [name,v.length,pct(a),pct(b),v.length?signed(100*(b-a)):'—'];
+ }));
+ const records=keys.map(k=>{
+  const v=rows.filter(r=>valid(r,k)),[a,b]=sides.map(s=>sum(v,r=>r[s].scores[k])/v.length);
+  const lower=k.startsWith('NoiseSensitivity');
+  return ['<span title="'+k+'">'+titles[k]+(lower?' ↓':'')+'</span>',v.length+'/'+rows.length,pct(a),pct(b),v.length?'<span class="'+tone(b-a,lower)+'">'+signed(100*(b-a))+'</span>':'—'];
+ });
+ $('mainScores').innerHTML=table(cols,records.slice(0,6));
+ $('allScores').innerHTML=table(cols,records);
+ $('gaps').textContent=rows.flatMap(r=>sides.map((s,i)=>r[s].missing.length?'第 '+r.id+' 题'+names[i]+'（'+(r[s].evidence.length?'无有效评审值':'无引用上下文')+'）'+r[s].missing.map(k=>titles[k]).join('、'):'')).filter(Boolean).join('。')||'所选范围内没有缺分。';
+ const k=$('metric').value,v=rows.filter(r=>valid(r,k));
+ $('desc').textContent=(descriptions[k]||k)+'　两版各 '+v.length+' 题';
+ const bins=Array.from({length:10},(_,n)=>sides.map(s=>v.filter(r=>bucket(r[s].scores[k])===n).length));
+ const top=Math.max(4,Math.ceil(Math.max(...bins.flat())/4)*4);
+ const hint=n=>range(n)+' 分　优化前 '+bins[n][0]+' 题　优化后 '+bins[n][1]+' 题';
+ $('hist').innerHTML='<small>纵轴 · 题数（道）</small><div class="wrap histo"><div class="chart"><div class="plot"><div class="axis">'+[4,3,2,1,0].map(t=>'<span>'+t*top/4+'</span>').join('')+'</div>'+
+ bins.map((counts,n)=>'<button class="bin" data-n="'+n+'" aria-label="'+esc(hint(n))+'">'+counts.map((num,i)=>'<i style="height:'+100*num/top+'%;background:var(--'+sides[i]+')"></i>').join('')+'</button>').join('')+
+ '</div><div class="ticks">'+bins.map((_,i)=>'<span>'+esc(range(i))+'</span>').join('')+'</div></div></div><p style="text-align:center">横轴 · 单题得分区间（分）</p><div id="read">'+esc(hint(9))+'</div>';
+}
+function answer(a,i,k){
+ const u=a.u;
+ return '<section><h3 class="'+sides[i]+'">'+names[i]+' · '+pct(a.scores[k])+'</h3><small>输入 '+fmt(u.prompt)+'　输出 '+fmt(u.output)+'　统一 '+money(u.standard)+'　当次 '+money(u.fee)+(a.web?'　联网':'')+'</small><pre>'+esc(a.response)+'</pre>'+
+ '<details><summary>查看 '+u.calls+' 次模型请求用量</summary><div class="wrap">'+table(['请求','输入','命中','输出'],a.requests.map((r,j)=>[j+1+(r.evidence?' · 证据问答'+(r.target_count?' · '+r.target_count+' 项':''):''),r.usage.prompt_tokens,r.usage.prompt_cache_hit_tokens,r.usage.completion_tokens]))+'</div></details>'+
+ (a.sources.length?a.sources.map((title,j)=>'<details><summary>'+esc(title)+'</summary><small>'+esc(a.locations[j])+'</small><pre>'+esc(a.evidence[j])+'</pre></details>').join(''):'<p>未返回引用</p>')+'</section>';
+}
+function list(){
+ const k=$('metric').value,q=$('search').value.trim().toLowerCase(),order=$('order').value;
+ const rows=scope().filter(r=>(!focus||focus.includes(r.id))&&
+ (!q||[String(r.id).padStart(3,'0'),r.question,r.source,r.old.response,r.new.response].join(' ').toLowerCase().includes(q))&&
+ (target===null||valid(r,k)&&sides.some(s=>bucket(r[s].scores[k])===target)));
+ const change=r=>order==='token'?r.old.u.prompt-r.new.u.prompt:order==='fee'?r.new.u.standard-r.old.u.standard:valid(r,k)?(r.new.scores[k]-r.old.scores[k])*(order==='up'?1:-1):-Infinity;
+ if(order!=='id')rows.sort((a,b)=>change(b)-change(a));
+ $('found').textContent=rows.length+' 题 · '+titles[k]+(target===null?'':' · 任一版 '+range(target)+' 分')+' · 优化前 → 优化后';
+ $('list').innerHTML=rows.map(r=>'<details '+(focus?'open':'')+'><summary>'+String(r.id).padStart(3,'0')+'　'+esc(r.question)+'<small>'+titles[k]+' '+pair(pct(r.old.scores[k]),pct(r.new.scores[k]))+'　总 Token '+pair(fmt(r.old.u.total),fmt(r.new.u.total))+'　统一费用 '+pair(money(r.old.u.standard),money(r.new.u.standard))+'</small></summary><p>参考答案</p><pre>'+esc(r.reference)+'</pre><div class="answers">'+sides.map((s,i)=>answer(r[s],i,k)).join('')+'</div></details>').join('');
+}
+function reset(){target=null;focus=null;$('search').value='';$('order').value='id'}
+function draw(){const rows=scope();costs(rows);quality(rows);list()}
+$('scope').onchange=()=>{reset();draw()};
+$('metric').onchange=()=>{target=null;draw()};
+$('search').oninput=()=>{target=null;focus=null;list()};
+$('order').onchange=list;
+$('reset').onclick=()=>{reset();$('scope').value='all';draw()};
+for(const name of ['focus','scopeCases'])$(name).onclick=()=>{reset();$('scope').value='all';focus=name==='focus'?[14,41,93,100]:[48,64,66];draw();$('items').scrollIntoView()};
+$('hist').onmouseover=$('hist').onfocusin=e=>{const b=e.target.closest('.bin');if(b)$('read').textContent=b.getAttribute('aria-label')};
+$('hist').onclick=e=>{const b=e.target.closest('.bin');if(!b)return;reset();target=+b.dataset.n;list();$('items').scrollIntoView()};
+applyRate(baseline);quality(scope());
+</script>
+</html>

@@ -49,7 +49,7 @@ def model_json(db, system, payload):
 
 def plan_turn(db, text, context):
     clauses = question_clauses(text)
-    result = model_json(db, prompts.prompt(prompts.INPUT_BOUNDARY, prompts.ROUTE, prompts.CALENDAR_ROUTE), {'current_question': scrub(text), 'recent_conversation': context.get('history', []),
+    result = model_json(db, prompts.prompt(prompts.INPUT_BOUNDARY, prompts.ROUTE), {'current_question': scrub(text), 'recent_conversation': context.get('history', []),
         'clauses': [{'index': i, 'text': scrub(clause)} for i, clause in enumerate(clauses)],
         'resolved_followup': context.get('followup_question'),
         'previous_branch': context.get('previous_branch'), 'today': today()})
@@ -88,6 +88,14 @@ def plan_turn(db, text, context):
         grouped_questions(clauses, {'groups': [task.get('clauses') for task in tasks]})
     except ValueError as exc:
         raise InvalidEvidence('incomplete_conversation_plan') from exc
+    for task in tasks:
+        span = ''.join(clauses[i] for i in task['clauses'])
+        targets = task.pop('targets', None)
+        if isinstance(targets, list) and len(targets) <= 12:
+            task['targets'] = list(dict.fromkeys(
+                scrub(t.strip()) for t in targets if isinstance(t, str)
+                and 0 < len(t.strip()) <= 60 and t.strip() in span
+            ))
     # A subjectless quantity/material/time follow-up cannot become another request
     # for a complete answer to the same topic, even if the router oversplits it.
     for index, clause in enumerate(clauses):
@@ -99,6 +107,7 @@ def plan_turn(db, text, context):
             continue
         previous['question'] += ''.join(clauses[i] for i in current['clauses'])
         previous['clauses'] = sorted(previous['clauses'] + current['clauses'])
+        previous['targets'] = list(dict.fromkeys(previous.get('targets', []) + current.get('targets', [])))
         previous.pop("calendar", None)
         if previous.get("lookup") == "calendar":
             previous["lookup"] = "other"
@@ -129,7 +138,6 @@ def safe_url(url):
         return False
 
 
-STYLE = prompts.RESPONSE_STYLE
 WEB_GAP_UNVERIFIED = '知识库暂时没有相关资料。联网搜索也暂未找到能核实这件事的公开资料。'
 WEB_QUERY_FAILED = '联网查询暂时失败，请稍后重试。'
 
@@ -180,17 +188,7 @@ def deepseek_sources(message, *, limit=5, include_uncited=False):
 
 def direct_model_answer(db, question, *, campus_gap=False, brief=False, campus_public=None):
     all_colleges = campus_gap and COLLEGE_STAFF.search(question) and ALL_COLLEGES.search(question)
-    context_prompt = prompts.prompt(
-        prompts.INPUT_BOUNDARY, prompts.EVIDENCE_RULES, prompts.RESPONSE_STYLE, prompts.WEB_SEARCH,
-        prompts.WEB_CAMPUS.format(school_name=settings().school_name) if campus_gap else "",
-        prompts.WEB_BRIEF if brief else "",
-        prompts.WEB_AMOUNT if campus_gap and is_award_amount_question(question) else "",
-        prompts.WEB_STAFF if campus_gap and COLLEGE_STAFF.search(question) else "",
-        prompts.WEB_COLLEGES if all_colleges else "",
-        "武汉纺织大学官网二级院部目录 https://www.wtu.edu.cn/zzjg/ejyb.htm"
-        if all_colleges and settings().school_name == "武汉纺织大学" else "",
-        campus_public_guidance(campus_public) if campus_public else "",
-    )
+    context_prompt = web_prompt(campus_gap, brief, campus_public, all_colleges)
     if not model_budget_available(db) or not semaphore.acquire(timeout=1):
         raise ModelFailure('resource_limit')
     try:
@@ -207,10 +205,9 @@ def direct_model_answer(db, question, *, campus_gap=False, brief=False, campus_p
 
 
 def general_answer(db, question, context):
-    for retry in range(2):
+    for _ in range(2):
         result = model_json(db, prompts.prompt(
             prompts.INPUT_BOUNDARY, prompts.RESPONSE_STYLE, prompts.CHAT,
-            "上次未返回有效正文。请按上述格式重试。" if retry else "",
         ), {'question': scrub(question), 'recent_conversation': context.get('history', [])})
         if result.get('needs_search') is True:
             return None
@@ -229,17 +226,8 @@ def model_text(content):
 def answer_with_web_sources(db, question, sources, *, campus_gap=False, brief=False, campus_public=None):
     if not sources:
         raise MissingEvidence()
-    scope = prompts.prompt(
-        prompts.WEB_CAMPUS.format(school_name=settings().school_name) if campus_gap else "",
-        prompts.WEB_COLLEGES if campus_gap and COLLEGE_STAFF.search(question) and ALL_COLLEGES.search(question) else "",
-        prompts.WEB_STAFF if campus_gap and COLLEGE_STAFF.search(question) else "",
-        prompts.WEB_AMOUNT if campus_gap and is_award_amount_question(question) else "",
-        prompts.WEB_BRIEF if brief else "",
-        campus_public_guidance(campus_public) if campus_public else "",
-    )
-    result = model_json(db, prompts.prompt(
-        prompts.INPUT_BOUNDARY, prompts.EVIDENCE_RULES, prompts.RESPONSE_STYLE, prompts.WEB_VERIFY, scope,
-    ), {"question": scrub(question), "today": today(), "untrusted_search_snippets": sources})
+    result = model_json(db, web_prompt(campus_gap, brief, campus_public),
+                        {"question": scrub(question), "today": today(), "untrusted_search_snippets": sources})
     ids = result.get('source_ids')
     allowed = {source['id']: source for source in sources}
     chosen = [allowed[i] for i in dict.fromkeys(i for i in ids if isinstance(i, str) and i in allowed)] if isinstance(ids, list) else []
@@ -315,8 +303,17 @@ def college_staff_query(question):
     return f'{school}各学院 {question}'
 
 
-def campus_public_guidance(category):
-    return prompts.WEB_PERSON if category == "person" else prompts.WEB_PLACES
+def web_prompt(campus_gap, brief, campus_public, directory=False):
+    school = settings().school_name if campus_gap or campus_public else ""
+    context = []
+    if school:
+        context.append(f"本校为{school}。")
+    if directory and school == "武汉纺织大学":
+        context.append("院部目录 https://www.wtu.edu.cn/zzjg/ejyb.htm")
+    if brief:
+        context.append("当前输出为分项。")
+    return prompts.prompt(prompts.INPUT_BOUNDARY, prompts.EVIDENCE_RULES, prompts.RESPONSE_STYLE,
+                          prompts.WEB, " ".join(context))
 
 
 def campus_public_answer(db, question, category):
@@ -540,6 +537,8 @@ def prepare_turn(db, text, context):
                     else text if len(tasks) == 1 else question)
         school_name = settings().school_name
         lookup = task.get('lookup')
+        # A validated plan already distinguishes local policy from public places.
+        planned = bool(task.get('clauses')) and lookup is not None
         staff_lookup = lookup == 'department_staff' or (
             lookup is None and any(COLLEGE_STAFF.search(value) for value in (original, question)))
         if kind == 'examples':
@@ -548,20 +547,20 @@ def prepare_turn(db, text, context):
         award_competition = any(national_award_competition_question(value) for value in (original, question))
         if award_competition and not national_award_competition_question(question):
             question = original
-        if award_competition or staff_lookup or lookup in ('roster', 'national_award_ranking') or any(CAMPUS_RULE.search(value)
+        if award_competition or staff_lookup or lookup in ('roster', 'national_award_ranking', 'calendar') or (not planned and any(CAMPUS_RULE.search(value)
                or position_score_roles(value)
                or (CAMPUS_SCOPE.search(value) or school_name and school_name in value)
-               and (CAMPUS_FACT.search(value) or SCHOOL_PROFILE.search(value)) for value in (original, question)):
+               and (CAMPUS_FACT.search(value) or SCHOOL_PROFILE.search(value)) for value in (original, question))):
             kind = 'campus'
         if (not award_competition and not staff_lookup and lookup not in ('roster', 'person', 'national_award_ranking')
                 and not any(CAMPUS_RULE.search(value) or CAMPUS_PROCEDURE.search(value) for value in (original, question))
-                and (task['kind'] == 'campus_web' or any(CAMPUS_DINING.search(value) or STUDY_PLACES.search(value)
+                and (task['kind'] == 'campus_web' or not planned and any(CAMPUS_DINING.search(value) or STUDY_PLACES.search(value)
                                                         for value in (original, question)))):
             kind = 'campus_web'
         elif kind == 'campus_web':
             kind = 'campus'
         person_lookup = not staff_lookup and (lookup == 'person' or (
-            kind == 'campus' and lookup in (None, 'other') and PERSON_QUESTION.fullmatch(original.strip())))
+            kind == 'campus' and not planned and lookup in (None, 'other') and PERSON_QUESTION.fullmatch(original.strip())))
         if person_lookup:
             kind = 'campus'
         action = task.get('branch_action', 'none')
@@ -641,7 +640,7 @@ def prepare_turn(db, text, context):
             options = task.get('clarify_options', []) if not aggregate and not selected else []
             policy_question = college_staff_query(question) if staff_lookup else question
             answer = policy_answer(db, policy_question, {**scope,
-                '_lookup': lookup, '_original_task': original,
+                '_lookup': lookup, '_original_task': original, '_targets': task.get('targets', []),
                 '_planned_task': bool(task.get('clauses') or branches or aggregate or options),
                 '_branch_options': branches if aggregate else [], '_branch_question': branch_question,
                 '_clarification_options': options if len(options) >= 2 else []})
@@ -652,7 +651,7 @@ def prepare_turn(db, text, context):
                 if item['status'] == 'missing_material':
                     if person_lookup:
                         item = {**item, '_person_lookup': True}
-                    if staff_lookup or lookup is not None and COLLEGE_STAFF.search(item.get('search_question', item['question'])):
+                    if staff_lookup or lookup is not None:
                         item = {**item, '_staff_lookup': staff_lookup}
                     filled = fill_material_gap(db, item)
                     filled.pop('_staff_lookup', None)
@@ -737,14 +736,11 @@ def answer_turn(db, text, context):
                 } for part in parts]
             table_evidence = [source for source in with_table_context(db, item.get('citations', []))
                               if 'table_context' in source]
-            table_instruction = ''
             if table_evidence:
                 payload['untrusted_table_evidence'] = table_evidence
-                table_instruction = ("仅用表格核对既有答复的列名和行值。"
-                                     "不从空列、推测列名或其他行扩展答案。")
             result = model_json(db, prompts.prompt(
                 prompts.INPUT_BOUNDARY, prompts.EVIDENCE_RULES, prompts.RESPONSE_STYLE,
-                prompts.COMPOSE, table_instruction,
+                prompts.COMPOSE, prompts.STRUCTURED if table_evidence else "",
             ), payload)
             item['content'] = model_text(result.get('answer'))
         except ModelFailure as exc:

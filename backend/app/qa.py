@@ -18,7 +18,7 @@ from .competition import TEAM_SIZE_REPLY, competition_score
 from .competition_catalog import competition_classification
 from .evidence_numbers import check_enumerated_counts, comparisons, normalized_numbers, quantities, scenario_quantities
 from .models import ApplicationSettings, Chunk, Document, Question
-from .policy_context import (clarification_for, national_award_competition_question, policy_query, position_score_roles,
+from .policy_context import (clarification_for, national_award_competition_question, policy_query,
                              roster_lookup_question, search_policy_evidence)
 from .policy_scope import scope_citations
 from .question_planning import grouped_questions, named_branch_reply, question_clauses
@@ -86,25 +86,26 @@ def number_evidence(source: dict) -> dict:
 
 
 class DeepSeekModel:
-    def select_evidence(self, question: str, evidence: list[dict], *, retry: bool = False, query_context: dict | None = None) -> dict:
+    def select_evidence(self, question: str, evidence: list[dict], *, query_context: dict | None = None) -> dict:
         system = prompts.prompt(
             prompts.INPUT_BOUNDARY, prompts.EVIDENCE_RULES, prompts.KNOWLEDGE, prompts.RESPONSE_STYLE,
-            prompts.POSITION_SCORE if position_score_roles(question) else "",
-            prompts.QUALIFICATION if re.search(r"资格|能否|可以|证明|申请|办理|条件|必须", question) else "",
-            prompts.AWARD_AMOUNT if "奖学金" in question and re.search(r"金额|多少|多少钱|几块|几元", question) else "",
-            prompts.ROSTER if any("roster_field" in row or "roster_facts" in row for row in evidence) else "",
-            prompts.TABLE if any("table_context" in row for row in evidence) else "",
-            prompts.CALENDAR_FACTS if re.search(r"校历|教学周|寒假|暑假", question) else "",
-            "## 重试要求\n" + prompts.RETRY if retry else "",
+            prompts.STRUCTURED if any(
+                row.keys() & {"roster_field", "roster_facts", "table_context"} for row in evidence
+            ) else "",
         )
         numbered = [number_evidence(source) for source in evidence]
         return self.request_json(system, {"question": scrub(question), "untrusted_evidence": numbered, **(query_context or {})})
 
     def group_questions(self, text: str, clauses: list[str]) -> dict:
-        system = prompts.prompt(prompts.INPUT_BOUNDARY, prompts.GROUP)
-        return self.request_json(system, {"full_question": scrub(text),
-                                         "clauses": [{"index": i, "text": scrub(value)}
-                                                     for i, value in enumerate(clauses)]})
+        # The fallback uses the same task schema as conversation.plan_turn.
+        result = self.request_json(prompts.prompt(prompts.INPUT_BOUNDARY, prompts.ROUTE), {
+            "current_question": scrub(text),
+            "clauses": [{"index": i, "text": scrub(value)} for i, value in enumerate(clauses)],
+        })
+        tasks = result.get("tasks") if isinstance(result, dict) else None
+        if not isinstance(tasks, list) or not all(isinstance(t, dict) for t in tasks):
+            raise InvalidEvidence("invalid_group_plan")
+        return {"groups": [task.get("clauses") for task in tasks]}
 
     def _request_chat(self, system: str, text: str, **options) -> dict:
         cfg = settings()
@@ -1027,6 +1028,8 @@ def answer_question(db, text: str, context: dict, *, allow_history=True) -> dict
                     deepseek = isinstance(model, DeepSeekModel)
                     model_evidence = with_table_context(db, citations) if deepseek else citations
                     query_context = {}
+                    if context.get("_targets"):
+                        query_context["targets"] = context["_targets"]
                     if clarification_options:
                         query_context["clarify_options"] = clarification_options
                     if prefix:

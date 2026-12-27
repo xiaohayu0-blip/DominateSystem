@@ -27,7 +27,8 @@ def test_person_lookup_sends_the_matched_rows_with_their_own_columns(monkeypatch
             {'column': 3, 'header': '班级', 'value': '物流12601'},
             {'column': 4, 'header': '班主任', 'value': '余牛'},
         ]
-        assert '按 table_context 的工作表、行、列和表头对应取值' in system
+        assert 'table_context 的工作表、表头、行列' in system
+        assert '不挪用邻列' in system and 'merged_from_row' in system
         return {'answer': '王双喜是物流12601班的辅导员。', 'selections': [{'chunk_id': source['chunk_id']}]}
 
     monkeypatch.setattr(DeepSeekModel, 'request_json', generate)

@@ -9,6 +9,7 @@ import json
 import math
 import sqlite3
 import sys
+import time
 from contextvars import ContextVar
 from pathlib import Path
 
@@ -49,7 +50,15 @@ def read(path):
 def save(path, obj):
     tmp = path.with_suffix(f".{os.getpid()}.tmp")
     tmp.write_text(json.dumps(obj, ensure_ascii=False, indent=1), encoding="utf8")
-    tmp.replace(path)
+    # Windows readers can briefly lock the previous checkpoint.
+    for attempt in range(6):
+        try:
+            tmp.replace(path)
+            return
+        except PermissionError:
+            if attempt == 5:
+                raise
+            time.sleep(0.025 * 2**attempt)
 
 
 def digest(x):

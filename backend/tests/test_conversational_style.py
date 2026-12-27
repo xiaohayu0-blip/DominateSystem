@@ -67,7 +67,7 @@ def test_deepseek_system_prompts_keep_markdown_in_http_payloads(monkeypatch):
         {'question': '你好', 'status': 'answered', 'content': '事实', '_compose': True},
     ]})
     question = '全校各学院团委书记是谁？'
-    DeepSeekModel().select_evidence(question, [], retry=True)
+    DeepSeekModel().select_evidence(question, [])
     DeepSeekModel().group_questions(question, [question])
     chat.plan_turn(None, '你好', {})
     chat.direct_model_answer(None, question, campus_gap=True, brief=True, campus_public='person')
@@ -79,10 +79,11 @@ def test_deepseek_system_prompts_keep_markdown_in_http_payloads(monkeypatch):
     assert len(systems) == 7
     for system in systems:
         assert_markdown_system_prompt(system)
-    assert '\n\n## 重试要求\n' in systems[0]
+    assert '校内证据问答' in systems[0]
+    assert systems[1] == systems[2]
     for system in (systems[3], systems[5]):
-        assert '公开校园人员查询' in system
-        assert '全校各学院查询' in system
+        assert '联网查证' in system and '本校为' in system
+        assert '权威目录' in system and '同名' in system
 
 
 def test_friendly_dorm_answer_preserves_scores_exceptions_and_original_sources():

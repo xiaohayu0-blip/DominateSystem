@@ -782,3 +782,39 @@ def test_router_cannot_drop_current_question_clauses(monkeypatch):
         {'question': '寝室长加几分？', 'kind': 'campus', 'clauses': [0]}]})
     with SessionLocal() as db, pytest.raises(InvalidEvidence):
         real_plan(db, '寝室长加几分？病假要交哪些材料？', {})
+
+def test_planner_targets_reach_evidence_without_topic_prompt(monkeypatch):
+    question = '本科生奖学金在学院公示多少天？'
+    rule = '本科生奖学金在学院公示3天。'
+    publish('本科生奖学金评选办法', rule)
+    monkeypatch.setattr(settings(), 'model_mode', 'deepseek')
+    monkeypatch.setattr(chat, 'plan_turn', real_plan)
+    calls = []
+
+    def model(self, system, payload):
+        calls.append(system)
+        if 'current_question' in payload:
+            return {'tasks': [{'kind': 'campus', 'lookup': 'other', 'question': question,
+                               'clauses': [0], 'targets': ['公示多少天', '金额', '公示多少天', None]}]}
+        assert payload['targets'] == ['公示多少天']
+        assert '奖学金金额' not in system
+        source = payload['untrusted_evidence'][0]
+        return {'answer': rule, 'selections': [{'chunk_id': source['chunk_id']}]}
+
+    monkeypatch.setattr(DeepSeekModel, 'request_json', model)
+    with SessionLocal() as db:
+        item, = chat.answer_turn(db, question, {'business_year': 2026})['items']
+    assert item['content'] == rule and len(calls) == 2
+    assert item['citations'][0]['excerpt'] == rule
+
+
+def test_shared_evidence_prompt_depends_on_input_shape(monkeypatch):
+    seen = []
+    model = DeepSeekModel()
+    monkeypatch.setattr(model, 'request_json', lambda system, payload: seen.append(system))
+    for question in ['可以加多少分？', '奖学金有多少人？', '暑假什么时候开始？']:
+        model.select_evidence(question, [{'excerpt': '资料'}])
+    assert len(set(seen)) == 1
+    assert '结构化资料' not in seen[0]
+    model.select_evidence('查一下', [{'excerpt': '资料', 'table_context': {'row_number': 3}}])
+    assert 'merged_from_row' in seen[-1]
