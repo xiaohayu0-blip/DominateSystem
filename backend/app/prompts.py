@@ -58,8 +58,8 @@ KNOWLEDGE = """## 校内证据问答
 条件已清楚而材料无法支持任何答案时，设置 needs_search 为 true，selections 为空。不把相同主题的无关段落当依据。
 
 只返回 JSON，两个状态开关不能同时为 true。
-{"answer":"给学生的正文","needs_search":false,"needs_clarification":false,"missing_questions":[],"selections":[{"chunk_id":"输入中的真实ID","start_line":1,"end_line":1}]}
-行号从 1 开始，首尾均包含。单行过长时可改用 chunk_id 和逐字 quote。引用保持原文，正文可按原意转述。优先使用阿拉伯数字，保留单位和边界。
+{"answer":"给学生的正文","needs_search":false,"needs_clarification":false,"missing_questions":[],"selections":[{"chunk_id":"片段的短编号","start_line":1,"end_line":1}]}
+doc 对应 documents 中的文件信息。引用只用本次片段的 chunk_id，不能用 doc。行号沿用原文编号，首尾均包含，跳号处为省略的重复内容。单行过长时可改用 chunk_id 和逐字 quote。引用保持原文，正文可按原意转述。优先使用阿拉伯数字，保留单位和边界。
 clarify_options 是候选解释，只有影响结论时才追问。verified_scope 提供已核实范围。"""
 
 CHAT = """## 闲聊与创作
