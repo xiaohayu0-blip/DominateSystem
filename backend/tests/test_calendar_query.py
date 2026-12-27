@@ -3,6 +3,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from app.conversation import plan_turn as real_plan_turn
 from app.calendar_index import CALENDAR_DATA, verified_calendar_parts
 from app.calendar_query import calendar_lookup
 from app.db import SessionLocal
@@ -117,3 +118,38 @@ def test_all_calendar_days_resolve_to_original_week(calendar):
             assert label in item["content"]
             if mark:
                 assert mark in item["content"]
+
+
+def test_router_parameters_handle_nonliteral_school_calendar_question(calendar, monkeypatch):
+    from app import conversation
+    from app.config import settings
+
+    monkeypatch.setattr(settings(), "model_mode", "deepseek")
+    monkeypatch.setattr(conversation, "plan_turn", real_plan_turn)
+    question = "春季开学的第三个礼拜，头一天赶上什么节？"
+
+    def model_json(db, system, payload):
+        assert "calendar" in system
+        assert payload["current_question"] == question
+        return {
+            "tasks": [
+                {
+                    "question": question,
+                    "kind": "campus",
+                    "lookup": "calendar",
+                    "clauses": list(range(len(payload["clauses"]))),
+                    "calendar": {
+                        "academic_year": "2026-2027",
+                        "semester": 2,
+                        "week": 3,
+                        "weekday": 1,
+                        "requested": ["festival"],
+                    },
+                }
+            ]
+        }
+
+    monkeypatch.setattr(conversation, "model_json", model_json)
+    (item,) = conversation.prepare_turn(calendar, question, {"business_year": 2026})["items"]
+    assert item["status"] == "answered"
+    assert "妇女节" in item["content"] and "妇女节" in item["citations"][0]["excerpt"]

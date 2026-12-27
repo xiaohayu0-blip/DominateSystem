@@ -549,7 +549,7 @@ def test_historical_reference_does_not_open_an_issue(client, monkeypatch):
     signup(client, student())
     historic = publish("应征入伍指南", "应征入伍基本条件\n男性身高160cm以上。", year=2024)
     monkeypatch.setattr(settings(), "model_mode", "deepseek")
-    monkeypatch.setattr(DeepSeekModel, "select_evidence", lambda _, query, evidence: {
+    monkeypatch.setattr(DeepSeekModel, "select_evidence", lambda _, query, evidence, **kwargs: {
         "answer": "男性的身高要求为160cm以上。",
         "selections": [{"chunk_id": evidence[0]["chunk_id"], "start_line": 2, "end_line": 2}],
     })

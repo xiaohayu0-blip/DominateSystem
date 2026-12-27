@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>管小智 · 正式对话评测</title>
+<style>
+:root{color-scheme:dark;--bg:#10141a;--panel:#191f28;--line:#303a48;--muted:#abb9ca;--old:#7d8a9c;--ink:#f1f5fb}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.58 "Microsoft YaHei",system-ui,sans-serif}main{max-width:1050px;margin:auto;padding:36px 24px 56px}header{border-bottom:1px solid var(--line);padding-bottom:20px;margin-bottom:22px}h1{font-size:clamp(27px,4vw,39px);line-height:1.25;margin:8px 0}h2{font-size:20px;margin:26px 0 12px}h3{font-size:16px;margin:0}p{margin:6px 0;color:var(--muted)}nav{display:flex;gap:18px;margin-top:14px}a{color:#9ac8ff}label{color:var(--muted)}select,input{background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:7px;padding:8px;font:inherit;max-width:100%}.tools,.head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}.tools input{flex:1}.stats,.examples{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.card,article,details{background:var(--panel);border:1px solid var(--line);border-radius:11px;padding:14px;margin-bottom:10px}.figure{margin:0 0 12px}.figure h3{color:var(--accent)}.ticks{color:var(--muted);font-size:12px;display:flex;justify-content:space-between;margin:5px 0 0 28px}.plot{height:145px;display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:4%;align-items:end;margin-left:28px;border-bottom:1px solid #536070;background:repeating-linear-gradient(to top,transparent 0,transparent calc(25% - 1px),var(--line) calc(25% - 1px),var(--line) 25%);position:relative}.axis{position:absolute;right:100%;height:100%;display:flex;justify-content:space-between;flex-direction:column;color:var(--muted);font-size:11px;padding-right:5px}.bin{height:100%;display:flex;justify-content:center;align-items:end;gap:3px;width:100%;background:transparent;border:0;padding:0;cursor:pointer}.bin:hover,.bin:focus-visible{background:#ffffff12;outline:1px solid #bdccdb}.bar{width:42%;max-width:28px;border-radius:3px 3px 0 0}.before{background:var(--old)}.after{background:var(--accent)}.muted{color:var(--muted);font-size:13px}.table{overflow:auto}table{width:100%;border-collapse:collapse;white-space:nowrap}th,td{padding:7px 10px;text-align:right;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}th:first-child,td:first-child{text-align:left}th{color:var(--muted)}summary{cursor:pointer}details section{min-width:0}pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0;font:inherit;background:#11161d;border-radius:6px;padding:10px}.up{color:#8ae2b6}.down{color:#ffb4a1}.swatch{width:10px;height:10px;display:inline-block;background:var(--old);border-radius:2px;margin-right:5px}.score{font-variant-numeric:tabular-nums}.result{font-size:26px;font-weight:bold}
+@media(max-width:580px){main{padding:20px 12px}.examples{grid-template-columns:1fr}.plot{gap:2%;height:118px}.card,article,details{padding:10px}.tools input{flex-basis:100%}}
+</style>
+<main>
+<header><p>管小智 · Ragas 0.4.4</p><h1>提示词改造前后</h1><p id="counts"></p><nav><a href="#distribution">分数分布</a><a href="#metrics">全部指标</a><a href="#cases">逐题对照</a></nav></header>
+<div class="tools"><label for="scope">评测范围</label><select id="scope"></select></div>
+<h2 id="distribution">分数分布</h2>
+<p class="muted"><span class="swatch"></span>改造前 · 彩色为改造后。纵轴为题数，点击任一组柱查看该档题目。</p>
+<div id="charts"></div>
+<details><summary>查看答案正确性下降的实际例子</summary>
+<p>第 014 题只问本科毕业生优待金的增发比例。两版都回答 100%，新版又补充了专科生和其他军属待遇。第 093 题只问获奖名单公示时间，两版均回答 3 天，新版还提到推荐名单及表彰流程。新增信息应结合所问范围和对应来源逐项复核。</p></details>
+<h2 id="metrics">全部官方指标</h2><div class="table" id="table"></div>
+<h2 id="cases">逐题对照</h2>
+<div class="tools"><input id="search" type="search" placeholder="搜索问题、资料或题号" aria-label="搜索"><select id="metric" aria-label="指标"></select><select id="order" aria-label="排序"><option value="id">按题号</option><option value="down">下降最多</option><option value="up">上升最多</option></select></div>
+<p id="selection" aria-live="polite"></p><div id="list"></div>
+<h2>评测口径</h2>
+<p>两版使用同一批 100 道题、参考答案、资料快照及评审提示。问答均调用学生请求使用的 conversation.answer_turn，包含大模型分流、查资料和最终组织。引用包含本地及联网来源。</p>
+<p>每个指标按两版均有有效分数的题目比较。直方图按 0.1 分档，最后一档包含 1.0。语义精确率与召回率使用最终引用，文件召回按出题资料名匹配。噪声敏感度越低越好。无分数时保留空值。</p>
+</main>
+<script>
+const data=/*DATA*/;
+const titles={Faithfulness:"忠实度",AnswerRelevancy:"答案相关性",LLMContextPrecisionWithReference:"上下文精确率",LLMContextRecall:"上下文召回率",AnswerCorrectness:"答案正确性",FactualCorrectness:"事实 F1",AnswerAccuracy:"答案准确度",IDBasedContextRecall:"文件召回率",IDBasedContextPrecision:"文件精确率"};
+const chartKeys=Object.keys(titles).slice(0,5), colors=['#66b9ff','#b795ff','#64d99d','#ff8b81','#f9c359'];
+const keys=[...new Set([...Object.keys(titles),...data.flatMap(r=>Object.keys(r.before?.scores||{}))])];
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??"").replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;");
+const paired=(r,k)=>[r.before?.scores[k],r.after?.scores[k]].every(Number.isFinite);
+const score=(r,k,s)=>r[s]?.scores[k];
+const mean=a=>a.length?a.reduce((s,x)=>s+x,0)/a.length:null;
+const median=a=>a.length?mean(a.slice().sort((a,b)=>a-b).slice((a.length-1)>>1,(a.length>>1)+1)):null;
+const pct=x=>x==null?'—':(100*x).toFixed(1)+'%';
+const unit=x=>x==null?'—':x.toFixed(2);
+const bin=x=>Math.max(0,Math.min(9,Math.floor(x*10)));
+const getScope=()=>data.filter(r=>$('scope').value===''||r.doc===+$('scope').value);
+let selectedBin=null;
+$('scope').add(new Option('全部文件',''));
+for(const [i,source] of new Map(data.map(r=>[r.doc,r.source])))$('scope').add(new Option(source,i));
+for(const k of keys)$('metric').add(new Option(titles[k]||k,k));
+$('counts').textContent='原 100 题 · 正式对话入口 · 已有两版结果 '+data.filter(r=>r.before&&r.after).length+' / 100 题';
+const noCitations=side=>data.filter(r=>r[side]&&!r[side].sources.length).length;
+$('counts').textContent+=' · 无引用 '+noCitations('before')+' → '+noCitations('after')+' 题';
+function charts(){
+ const rows=getScope();
+ $('charts').innerHTML=chartKeys.map((k,i)=>{
+  const both=rows.filter(r=>paired(r,k)), old=both.map(r=>score(r,k,'before')), now=both.map(r=>score(r,k,'after'));
+  const hist=a=>Array.from({length:10},(_,n)=>a.filter(x=>bin(x)===n).length);
+  const a=hist(old),b=hist(now),top=Math.max(4,Math.ceil(Math.max(...a,...b)/4)*4);
+  return '<article class="figure" style="--accent:'+colors[i]+'"><div class="head"><h3>'+titles[k]+'</h3><span class="muted">中位数 '+unit(median(old))+' → '+unit(median(now))+' · '+both.length+' 题</span></div>'+
+  '<div class="plot"><div class="axis">'+[1,.75,.5,.25,0].map(x=>'<span>'+x*top+'</span>').join('')+'</div>'+
+  a.map((x,n)=>{const label=n/10+' 到 '+(n+1)/10+'，改造前 '+x+' 题，改造后 '+b[n]+' 题';return '<button class="bin" data-k="'+k+'" data-bin="'+n+'" title="'+label+'" aria-label="'+label+'"><span class="bar before" style="height:'+(100*x/top)+'%"></span><span class="bar after" style="height:'+(100*b[n]/top)+'%"></span></button>'}).join('')+'</div><div class="ticks"><span>0.0</span><span>0.25</span><span>0.50</span><span>0.75</span><span>1.0</span></div></article>';
+ }).join('');
+ $('table').innerHTML='<table><thead><tr><th>指标</th><th>配对题数</th><th>改造前均值</th><th>改造后均值</th><th>变化百分点</th></tr></thead><tbody>'+keys.map(k=>{
+  const a=rows.filter(r=>paired(r,k));
+  const b=mean(a.map(r=>score(r,k,'before'))),c=mean(a.map(r=>score(r,k,'after'))),d=c-b;
+  return '<tr><td>'+esc(titles[k]||k)+'</td><td>'+a.length+'</td><td>'+pct(b)+'</td><td>'+pct(c)+'</td><td class="'+(d*(k.startsWith('NoiseSensitivity')?-1:1)<0?'down':'up')+'">'+(a.length?(d>0?'+':'')+(100*d).toFixed(1):'—')+'</td></tr>';
+ }).join('')+'</tbody></table>';
+}
+function list(){
+ const q=$('search').value.trim().toLowerCase(),k=$('metric').value;
+ const rows=getScope().filter(r=>(!q||[r.id,String(r.id).padStart(3,'0'),r.question,r.source,r.before?.response,r.after?.response].join(' ').toLowerCase().includes(q))&&(!selectedBin||paired(r,k)&&['before','after'].some(s=>bin(score(r,k,s))===selectedBin.n)));
+ const change=r=>paired(r,k)?score(r,k,'after')-score(r,k,'before'):0;
+ if($('order').value!=='id')rows.sort((a,b)=>(change(b)-change(a))*($('order').value==='up'?1:-1));
+ $('selection').textContent=rows.length+' 题'+(selectedBin?' · 分数档 '+selectedBin.n/10+' 至 '+(selectedBin.n+1)/10:'');
+ $('list').innerHTML=rows.map(r=>'<details><summary>'+String(r.id).padStart(3,'0')+'　'+esc(r.question)+'　<span class="muted">'+pct(score(r,k,'before'))+' → '+pct(score(r,k,'after'))+'</span></summary><p>参考答案</p><pre>'+esc(r.reference)+'</pre><div class="examples">'+['before','after'].map((s,i)=>{const a=r[s];return '<section><h3>改造'+(i?'后':'前')+'</h3><p>'+esc(a?.statuses?.join(' · ')||'待完成')+'</p><pre>'+esc(a?.response||'—')+'</pre>'+(a?.evidence||[]).map((e,j)=>'<details><summary>'+esc(a.sources[j])+'</summary><pre>'+esc(e)+'</pre></details>').join('')+'</section>'}).join('')+'</div></details>').join('');
+}
+$('charts').onclick=e=>{const b=e.target.closest('[data-bin]');if(!b)return;selectedBin={n:+b.dataset.bin};$('metric').value=b.dataset.k;list();$('cases').scrollIntoView()};
+$('scope').onchange=()=>{selectedBin=null;charts();list()};
+$('metric').onchange=()=>{selectedBin=null;list()};
+$('order').onchange=list;$('search').oninput=()=>{selectedBin=null;list()};
+charts();list();
+</script>
+</html>

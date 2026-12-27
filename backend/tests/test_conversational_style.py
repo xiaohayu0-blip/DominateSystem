@@ -35,10 +35,11 @@ def test_live_adapter_requests_friendly_style_without_weakening_policy_constrain
     DeepSeekModel().select_evidence('寝室长能加几分', [])
     system = seen[0]['messages'][0]['content']
     assert_markdown_system_prompt(system)
-    assert '轻松自然' in system and '少量贴切幽默' in system and '颜文字' in system
-    assert '严肃事项保持认真' in system and '不使用玩笑或颜文字' in system
-    assert '不得削弱或遗漏' in system and '不得编造资料没有的事实' in system
-    assert 'selections 必须保留原文' in system and '能用一句话说清就只写一句' in system
+    assert '管小智' in system and '颜文字' in system
+    assert '严肃事项' in system and '不用表情或玩笑' in system
+    assert '影响结论的数值、单位、否定、例外' in system
+    assert '引用保持原文' in system and '复杂事项按需分行' in system
+
 
 
 def test_deepseek_system_prompts_keep_markdown_in_http_payloads(monkeypatch):
@@ -79,8 +80,8 @@ def test_deepseek_system_prompts_keep_markdown_in_http_payloads(monkeypatch):
         assert_markdown_system_prompt(system)
     assert '\n\n## 重试要求\n' in systems[0]
     for system in (systems[3], systems[5]):
-        assert '\n\n## 公开校园人员查询\n' in system
-        assert '\n\n## 全校各学院查询\n' in system
+        assert '公开校园人员查询' in system
+        assert '全校各学院查询' in system
 
 
 def test_friendly_dorm_answer_preserves_scores_exceptions_and_original_sources():

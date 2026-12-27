@@ -61,7 +61,7 @@ def test_model_reply_is_preserved_with_sources(client, monkeypatch, year):
     monkeypatch.setattr(settings(), "model_mode", "deepseek")
     calls = []
 
-    def model_answer(_, query, evidence, *, retry=False):
+    def model_answer(_, query, evidence, *, retry=False, query_context=None):
         calls.append(retry)
         return {"answer": quote * 30,
                 "selections": [{"chunk_id": evidence[0]["chunk_id"], "quote": quote}]}
@@ -94,7 +94,7 @@ def test_exact_length_boundary_without_model_retry(client, monkeypatch, length):
     monkeypatch.setattr(settings(), "model_mode", "deepseek")
     calls = []
 
-    def model_answer(_, query, evidence, *, retry=False):
+    def model_answer(_, query, evidence, *, retry=False, query_context=None):
         calls.append(retry)
         return {"answer": quote if retry else (quote + "请按学院通知办理。" * 80)[:length],
                 "selections": [{"chunk_id": evidence[0]["chunk_id"], "quote": quote}]}

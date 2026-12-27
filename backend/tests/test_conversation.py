@@ -192,7 +192,7 @@ def test_sick_leave_short_answer_resumes_original_question_and_cites_rule(client
                 return {'tasks': [{'kind': 'campus', 'question': question, 'clauses': [0],
                                    'clarify_options': ['因病请假', '因事请假', '公假']}]}
             return {'tasks': [{'kind': 'general', 'question': reply, 'clauses': [0]}]}
-        if '候选分支' in payload['question']:
+        if payload.get('clarify_options'):
             return {'answer': '你想问因病请假、因事请假，还是公假？', 'needs_clarification': True}
         assert '请假要交哪些材料' in payload['question'] and '因病请假' in payload['question']
         source = next(item for item in payload['untrusted_evidence'] if item['document_id'] == doc_id)
@@ -274,7 +274,7 @@ def test_how_to_request_sick_leave_answers_the_process_after_short_reply(client,
             assert payload['current_question'] == '怎么请假'
             return {'tasks': [{'kind': 'campus', 'question': '怎么请假', 'clauses': [0],
                                'clarify_options': ['因病请假', '因事请假']}]}
-        if '候选分支' in payload['question']:
+        if payload.get('clarify_options'):
             return {'answer': '是因病请假还是因事请假？', 'needs_clarification': True}
         assert '怎么请假' in payload['question'] and '因病请假' in payload['question']
         source = next(item for item in payload['untrusted_evidence'] if item['document_id'] == doc_id)

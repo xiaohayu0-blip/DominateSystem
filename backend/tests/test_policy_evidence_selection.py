@@ -28,7 +28,7 @@ def test_position_score_uses_the_individual_role_rule(monkeypatch, question):
     def generate(self, system, payload):
         source = payload['untrusted_evidence'][0]
         assert '0-9 分/学期' in source['excerpt']
-        assert '班级评分与个人综测分不同' in system
+        assert '个人分、班级分、分项上限和总分分别处理' in system
         return {'answer': '由学院认定，每学期 0–9 分。', 'selections': [{'chunk_id': source['chunk_id']}]}
 
     monkeypatch.setattr(DeepSeekModel, 'request_json', generate)
@@ -232,7 +232,7 @@ def test_current_effective_window_is_passed_as_applicable_and_history_stays_avai
     monkeypatch.setattr(settings(), "model_mode", "deepseek")
     calls = []
 
-    def select(self, question, evidence):
+    def select(self, question, evidence, **kwargs):
         calls.append((question, evidence))
         return {"answer": "答复原文", "selections": [
             {"chunk_id": evidence[0]["chunk_id"], "quote": evidence[0]["excerpt"]}]}

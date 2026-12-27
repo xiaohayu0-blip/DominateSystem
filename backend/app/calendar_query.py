@@ -4,6 +4,9 @@ import re
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import select
 from sqlalchemy.orm import defer
 
@@ -68,6 +71,10 @@ def clarify(message):
 def calendar_lookup(db, text, context, *, today=None):
     today = today or datetime.now(ZoneInfo("Asia/Shanghai")).date()
     q = re.sub(r"\s+", "", text)
+    q = re.sub(r"第([0-9一二三四五六七八九十两]+)(?:个)?礼拜", r"第\1周", q)
+    if WEEK.search(q):
+        q = re.sub(r"(春季|秋季)开[学课](?:后|的)?", r"\1学期", q)
+        q = re.sub(r"(?<=周)(?:的)?(?:头|第一)天", "星期一", q)
     if OTHER.search(q) or re.search(
         r"上课吗|上不上课|要上课|上课时间|活动|比赛|讲座|考研|开会|作业|图书馆|允许|怎么|为什么|天气|新闻|历史|起源",
         q,
@@ -234,3 +241,90 @@ def calendar_lookup(db, text, context, *, today=None):
             sources.append(citation(note, doc))
         content += "节日标记不能确定实际放假安排，请以学校通知为准。"
     return dict(status="answered", content=content, citations=sources, _compose=True)
+
+
+class CalendarRequest(BaseModel):
+    """Validated parameters from the conversation router."""
+
+    model_config = ConfigDict(extra="forbid")
+    academic_year: str | None = Field(default=None, pattern=r"^20\d{2}-20\d{2}$")
+    year: Annotated[int, Field(strict=True, ge=2000, le=2099)] | None = None
+    semester: Literal[1, 2] | None = None
+    week: Annotated[int, Field(strict=True, ge=1, le=53)] | None = None
+    weekday: Annotated[int, Field(strict=True, ge=1, le=7)] | None = None
+    date: str | None = Field(default=None, pattern=r"^20\d{2}-\d{2}-\d{2}$")
+    month: Annotated[int, Field(strict=True, ge=1, le=12)] | None = None
+    day: Annotated[int, Field(strict=True, ge=1, le=31)] | None = None
+    relative: (
+        Literal["今天", "明天", "昨天", "后天", "这周", "下周", "上周", "今年", "明年", "去年"] | None
+    ) = None
+    vacation: Literal["寒假", "暑假", "夏季学期"] | None = None
+    festival: str | None = Field(default=None, min_length=1, max_length=12, pattern=r"^[一-龥]+$")
+    requested: list[
+        Literal[
+            "date",
+            "weekday",
+            "week_number",
+            "week_range",
+            "festival",
+            "vacation_range",
+            "duration",
+            "day_off",
+            "class_start",
+        ]
+    ] = Field(min_length=1, max_length=8)
+
+    @model_validator(mode="after")
+    def validate_date(self):
+        if self.academic_year:
+            start, end = map(int, self.academic_year.split("-"))
+            if end != start + 1:
+                raise ValueError("invalid academic year")
+        if (self.month is None) != (self.day is None):
+            raise ValueError("month and day must be supplied together")
+        if self.date:
+            parsed = date.fromisoformat(self.date)
+            if self.year not in (None, parsed.year) or (
+                self.month is not None and (self.month, self.day) != (parsed.month, parsed.day)
+            ):
+                raise ValueError("conflicting dates")
+        elif self.month is not None:
+            date(self.year or 2000, self.month, self.day)
+        return self
+
+    def lookup_text(self):
+        """Use the same validated date resolution as direct calls."""
+        parts = []
+        if self.academic_year:
+            parts.append(self.academic_year + "学年")
+        if self.date:
+            parts.append(self.date)
+        else:
+            if self.year:
+                parts.append(f"{self.year}年")
+            if self.month:
+                parts.append(f"{self.month}月{self.day}日")
+        if self.relative:
+            parts.append(self.relative)
+        if self.semester:
+            parts.append(f"第{DAYS[self.semester - 1]}学期")
+        if self.week:
+            parts.append(f"第{self.week}周")
+        if self.weekday:
+            parts.append(f"星期{DAYS[self.weekday - 1]}")
+        if self.vacation:
+            parts.append(self.vacation)
+        if self.festival:
+            parts.append(self.festival)
+        targets = {
+            "date": "哪一天",
+            "weekday": "星期几",
+            "week_number": "第几周",
+            "week_range": "哪几天",
+            "festival": "什么节日",
+            "vacation_range": "起止日期",
+            "duration": "多少天",
+            "day_off": "放假吗",
+            "class_start": "什么时候开课",
+        }
+        return "校历" + "".join(parts) + "、".join(targets[key] for key in dict.fromkeys(self.requested))
