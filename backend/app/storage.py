@@ -5,6 +5,8 @@ import posixpath
 import re
 import stat
 import subprocess
+import sys
+from collections import Counter
 import tempfile
 import time
 import zipfile
@@ -321,6 +323,40 @@ def parse_file(path: Path, *, ocr_deadline: float | None = None) -> tuple[list[t
     return parts, note
 
 
+def pdf_markdown(path, count, deadline):
+    # Keep time available for the existing image OCR pass.
+    timeout = min(120, (deadline - time.monotonic()) / 2)
+    if timeout <= 0:
+        return []
+    try:
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "pages.json"
+            subprocess.run([sys.executable, str(Path(__file__).with_name("pdf_markdown.py")),
+                            str(path.resolve()), str(target)], check=True, timeout=timeout,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            pages = json.loads(target.read_text(encoding="utf8"))
+            if isinstance(pages, list) and len(pages) == count and all(isinstance(p, str) for p in pages):
+                return pages
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pass
+    return []
+
+
+def page_text(raw, markdown):
+    # Keep page provenance and avoid dropping values, qualifiers or image-only OCR.
+    if not raw.strip() or not markdown.strip() or "\ufffd" in markdown:
+        return raw
+    candidate = re.sub(r"\*\*([^*\n]+)\*\*", r"\1", markdown).strip()
+    numbers = r"\d+(?:[.．]\d+)?[%％]?"
+    if Counter(re.findall(numbers, raw)) != Counter(re.findall(numbers, candidate)):
+        return raw
+    if Counter(re.findall(r"[\w≤≥<>]", raw)) - Counter(re.findall(r"[\w≤≥<>]", candidate)):
+        return raw
+    # The renderer inserts blank lines at visual wraps, including inside Chinese words.
+    candidate = re.sub(r"\n{2,}", "\n", candidate)
+    return re.sub(r"(?<=[\u4e00-\u9fff])\n(?=[\u4e00-\u9fff])(?!第.{1,6}[章节条])", "", candidate)
+
+
 def parse_pdf(path: Path, deadline: float) -> tuple[list[tuple[str, str]], str]:
     from pypdf import PdfReader
     from pypdf.errors import PdfReadError
@@ -336,9 +372,10 @@ def parse_pdf(path: Path, deadline: float) -> tuple[list[tuple[str, str]], str]:
     parts = []
     recognized = False
     seen_images = set()
+    markdown = pdf_markdown(path, len(pages), deadline) if any(t.strip() for t, _ in pages) else []
     for index, (text, images) in enumerate(pages, 1):
         if text.strip():
-            parts.append((f"第{index}页", text))
+            parts.append((f"第{index}页", page_text(text, markdown[index - 1]) if markdown else text))
         if images is None or not text.strip():
             require_ocr()
             recognized = True

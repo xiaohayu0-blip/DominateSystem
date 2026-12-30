@@ -10,6 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .config import settings
+from .chunking import split_part
 from .embeddings import BGE_DIMENSIONS, embed_passages, embed_query
 from .models import Chunk, Document
 
@@ -192,15 +193,18 @@ def build_chunks(db: Session, document: Document, parts: list[tuple[str, str]], 
         if structured:
             chunks.append(Chunk(document_id=document.id, location=location, text=raw, vector=vector(raw)))
             continue
-        # Keep source location; overlap prevents arbitrary chunk cuts hiding nearby conditions.
-        for i in range(0, len(raw), 650):
-            text = raw[i:i + 800].strip()
+        for i, segment in split_part(location, raw, settings().embedding_mode == "bge"):
+            text = segment.strip()
             if text:
                 chunks.append(Chunk(document_id=document.id, location=f"{location} · 字符{i + 1}",
                                     text=text, vector=vector(text)))
     if settings().embedding_mode == "bge":
         index_bge([(chunk, document) for chunk in chunks])
-    db.execute(delete(Chunk).where(Chunk.document_id == document.id))
+    replace = delete(Chunk).where(Chunk.document_id == document.id)
+    if not structured:
+        # Curated supplemental tables are indexed separately from the source file.
+        replace = replace.where(~Chunk.location.contains("结构化 · "))
+    db.execute(replace)
     db.add_all(chunks)
     db.flush()
 
@@ -254,6 +258,9 @@ def procedure_block(rows, query):
 
 class HybridRetriever:
     def search(self, db: Session, text: str, context: dict):
+        return self._search(db, text, context, expand_weak=True)
+
+    def _search(self, db, text, context, *, expand_weak):
         from .vocabulary import expand, published_rules
         original = text
         expansion = expand(text, context['_vocabulary_rules'] if '_vocabulary_rules' in context else published_rules(db))
@@ -412,7 +419,15 @@ class HybridRetriever:
                 else:
                     rest.append(row)
             scored = head + rest
-        return [(c, d) for _, c, d in scored[:context.get("_candidate_limit", 8)]], ""
+        limit = context.get("_candidate_limit", 8)
+        primary = [(c, d) for _, c, d in scored[:limit]]
+        if (expand_weak and use_bge and "_candidate_limit" not in context
+                and not (roster_query or calendar_query or class_codes or context.get("_national_ranking"))
+                and context.get("_lookup") in (None, "other")
+                and (not scored or scored[0][0] < 0.75)):
+            from .multi_query import augment
+            primary = augment(original, primary, lambda q: self._search(db, q, context, expand_weak=False), limit)
+        return primary, ""
 
 
 retriever = HybridRetriever()
